@@ -140,12 +140,11 @@ flowchart TD
 ```
 
 ## Backlog Priorizado (Próximos Épicos)
-1. **Conta Corrente na Account + Evolução do Painel Gerencial**
-2. **Conciliação de PIX** (separar informado vs. conferido)
-3. **Estornos, Correções e Trocas (Venda e Financeiro)**
-4. **Rotas de Visita** (semanais, quinzenais e sob demanda)
-5. **Emissão Assistida de Pedidos de Compra** (geração de pedido para WhatsApp/PDF a partir da sugestão)
-6. **Saneamento e Carga de Dados** (levantamento real de catálogo, fatores e estoques padrão pré *Go-Live*)
+1. **Conciliação de PIX** (separar informado vs. conferido)
+2. **Estornos, Correções e Trocas (Venda e Financeiro)**
+3. **Rotas de Visita** (semanais, quinzenais e sob demanda)
+4. **Emissão Assistida de Pedidos de Compra** (geração de pedido para WhatsApp/PDF a partir da sugestão)
+5. **Saneamento e Carga de Dados** (levantamento real de catálogo, fatores e estoques padrão pré *Go-Live*)
 
 ---
 
