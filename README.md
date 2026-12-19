@@ -26,18 +26,118 @@ Estudo de caso prático de transformação digital para uma operação real de a
 ### Fluxogramas Funcionais (TO-BE)
 
 #### 1. Entrada por Compra (`US-02`)
-![Fluxo 1 - Entrada por Compra](docs/fluxos/01-entrada-compra.png)
+```mermaid
+flowchart TD
+    classDef operador fill:#1d4ed8,stroke:#93c5fd,color:#ffffff
+    classDef sistema fill:#15803d,stroke:#86efac,color:#ffffff
+
+    A(["Operador: Início - Chegou mercadoria do fornecedor"]):::operador
+    B["Operador: Abre tela 'Entrada por Compra'<br/>e escolhe o Produto"]:::operador
+    C["Sistema: Filtra embalagens de Compra e<br/>pré-preenche o último Preço de Custo"]:::sistema
+    D["Operador: Informa Embalagem, Quantidade<br/>e (se mudou) o novo Custo"]:::operador
+    E{"Sistema: Saldo + Entrada ultrapassa<br/>Estoque Padrão em > 20%?"}:::sistema
+    F["Sistema: Exibe Alerta de Confirmação (Soft Block)"]:::sistema
+    G{"Operador: Confirma mesmo assim?"}:::operador
+    H["Sistema: Converte p/ Unidade-Base, cria Movimentação<br/>de Entrada, soma no Saldo e atualiza Custo (se alterado)"]:::sistema
+    I(["Sistema: Fim - Estoque atualizado (Formato A)"]):::sistema
+
+    A --> B --> C --> D --> E
+    E -->|"Sim"| F --> G
+    E -->|"Não (ou sem Estoque Padrão)"| H
+    G -->|"Não (editar quantidade)"| D
+    G -->|"Sim"| H
+    H --> I
+```
 
 #### 2. Nova Venda e Reposição do Carro (`US-01` + `US-02` + `US-03`)
-![Fluxo 2 - Venda e Reposição do Carro](docs/fluxos/02-venda-reposicao-carro.png)
+```mermaid
+flowchart TD
+    classDef operador fill:#1d4ed8,stroke:#93c5fd,color:#ffffff
+    classDef sistema fill:#15803d,stroke:#86efac,color:#ffffff
+
+    A(["Operador: Inicia Nova Venda para o cliente<br/>e seleciona o Produto"]):::operador
+    B["Sistema: Pré-seleciona Embalagem Padrão<br/>de Venda e Preço Padrão"]:::sistema
+    C["Operador: Confirma ou altera Embalagem,<br/>Quantidade e Preço Praticado"]:::operador
+    D{"Sistema: Estoque suficiente na Unidade-Base?"}:::sistema
+    E["Sistema: Bloqueia e exibe alerta<br/>de estoque insuficiente"]:::sistema
+    F{"Sistema: Preço varia mais de 15% do padrão?"}:::sistema
+    G["Sistema: Exibe alerta de confirmação (Soft Block)"]:::sistema
+    H{"Operador: Confirma preço?"}:::operador
+    I["Sistema: Conclui venda, converte p/ Unidade-Base,<br/>cria Movimentação de Saída, abate Saldo e acumula item<br/>na Lista de Reposição do Carro"]:::sistema
+    J["Operador: Ao recarregar o veículo, acessa a lista<br/>e clica em 'Concluir Reposição'"]:::operador
+    K{"Operador: Confirma conclusão da reposição?"}:::operador
+    L["Sistema: Cancela e mantém lista aberta"]:::sistema
+    M(["Sistema: Fim - Zera lista atual (sem alterar saldo<br/>de estoque) e salva em 'Última Reposição Concluída'"]):::sistema
+
+    A --> B --> C --> D
+    D -->|"Não"| E --> C
+    D -->|"Sim"| F
+    F -->|"Não"| I
+    F -->|"Sim"| G --> H
+    H -->|"Não"| C
+    H -->|"Sim"| I
+    I --> J --> K
+    K -->|"Não"| L
+    K -->|"Sim"| M
+```
 
 #### 3. Lembretes e Sugestão de Compra (`US-03`)
-![Fluxo 3 - Lembretes de Compra](docs/fluxos/03-lembretes-compra.png)
+```mermaid
+flowchart TD
+    classDef operador fill:#1d4ed8,stroke:#93c5fd,color:#ffffff
+    classDef sistema fill:#15803d,stroke:#86efac,color:#ffffff
+
+    A(["Sistema: Monitoramento automático<br/>(virada do dia ou baixa de estoque)"]):::sistema
+    B{"Sistema: Qual o Tipo de Gatilho de Compra<br/>do produto?"}:::sistema
+    C{"Sistema: Chegou a data prevista de pedido?"}:::sistema
+    C1(["Sistema: Nenhuma ação<br/>(segue monitorando)"]):::sistema
+    D{"Sistema: Saldo atual <= Estoque Mínimo?"}:::sistema
+    D1(["Sistema: Nenhuma ação<br/>(segue monitorando)"]):::sistema
+    E["Sistema: Calcula déficit exato (Estoque Padrão - Saldo Atual<br/>no Formato A) e exibe alerta no painel 'Lembretes de Compra'"]:::sistema
+    F["Operador: Acessa painel 'Lembretes de Compra'<br/>e (opcional) filtra por Fornecedor Principal"]:::operador
+    G["Operador: Analisa o déficit exato e decide<br/>a quantidade real a pedir"]:::operador
+    H(["Operador: Realiza pedido ao fornecedor<br/>(aguarda entrega para iniciar Fluxo 1 - Entrada por Compra)"]):::operador
+
+    A --> B
+    B -->|"Ciclo Fixo"| C
+    C -->|"Não"| C1
+    C -->|"Sim"| E
+    B -->|"Estoque Baixo"| D
+    D -->|"Não"| D1
+    D -->|"Sim"| E
+    E --> F --> G --> H
+```
 
 #### 4. Ajuste Manual e Estorno (`US-02`)
-![Fluxo 4 - Ajuste Manual e Estorno](docs/fluxos/04-ajuste-estorno.png)
+```mermaid
+flowchart TD
+    classDef operador fill:#1d4ed8,stroke:#93c5fd,color:#ffffff
+    classDef sistema fill:#15803d,stroke:#86efac,color:#ffffff
 
----
+    A(["Operador: Identifica divergência no estoque físico<br/>ou erro em movimentação já salva"]):::operador
+    B{"Operador: Qual tipo de correção precisa fazer?"}:::operador
+
+    E1["Operador: Abre movimentação salva<br/>(edição/exclusão bloqueadas) e clica em 'Estornar'"]:::operador
+    E2{"Sistema: Movimentação já foi estornada antes?"}:::sistema
+    E3(["Sistema: Bloqueia estorno duplicado"]):::sistema
+    E4["Operador: Informa Motivo e confirma estorno"]:::operador
+    E5["Sistema: Cria Movimentação inversa vinculada à original,<br/>marca como estornada e atualiza Saldo"]:::sistema
+    E6(["Sistema: Lançamento estornado com histórico auditável"]):::sistema
+
+    A1{"Sistema: Usuário tem perfil Gerente/Dono?"}:::sistema
+    A2(["Sistema: Ação bloqueada/oculta (acesso negado)"]):::sistema
+    A3["Operador: Informa Produto, Embalagem,<br/>Diferença e Motivo"]:::operador
+    A4["Sistema: Converte p/ Unidade-Base, cria Movimentação<br/>de Ajuste e atualiza Saldo"]:::sistema
+    A5(["Sistema: Estoque ajustado com histórico auditável"]):::sistema
+
+    A --> B
+    B -->|"Estornar Lançamento"| E1 --> E2
+    E2 -->|"Sim"| E3
+    E2 -->|"Não"| E4 --> E5 --> E6
+    B -->|"Ajuste Manual (Avaria/Perda)"| A1
+    A1 -->|"Não"| A2
+    A1 -->|"Sim"| A3 --> A4 --> A5
+```
 
 ## Backlog Priorizado (Próximos Épicos)
 1. **Conta Corrente na Account + Evolução do Painel Gerencial**
