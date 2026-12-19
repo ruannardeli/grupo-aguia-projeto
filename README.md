@@ -46,3 +46,138 @@ Estudo de caso prático de transformação digital para uma operação real de a
 4. **Rotas de Visita** (semanais, quinzenais e sob demanda)
 5. **Emissão Assistida de Pedidos de Compra** (geração de pedido para WhatsApp/PDF a partir da sugestão)
 6. **Saneamento e Carga de Dados** (levantamento real de catálogo, fatores e estoques padrão pré *Go-Live*)
+
+---
+
+## Épico EP-02: Conta Corrente na Account + Evolução do Painel Gerencial
+
+### Histórias de Usuário Especificadas
+* **`[US-04]` Conta Corrente Limpa na Account, Produtos Frequentes e Exceção de Preço por Cliente:** Bloco de Saldo Devedor e Vendas em Aberto com visibilidade condicional (aparece em destaque no topo apenas quando `Saldo Devedor > 0` e desaparece completamente quando quitado), Histórico Financeiro recolhido em aba secundária, priorização automática dos produtos comprados nos últimos 90 dias e modelo de **Preço Padrão Global (`X`) + Exceção por Cliente (`Y`)** (`Preco_Cliente__c`), mantendo o campo editável na venda e a Trava Suave (±15%) sobre o preço-base carregado.
+* **`[US-05]` Painel Financeiro Gerencial (Devedores, Faturamento e Resultado):** Abertura padrão no **Mês Atual** (com filtros rápidos para **Hoje** e **Semana Atual** + gráfico de vendas por dia), totais consolidados de Faturamento, Custo dos Produtos Vendidos, **Resultado Binário (Verde `> 0` / Vermelho `<= 0`)** preparado para futuro módulo fiscal (`Impostos = 0`), **Total Recebido** como observação de caixa, congelamento automático do custo na venda (*Snapshot* — `Custo_Unitario_Epoca__c`) e bloco geral de Devedores independente do filtro de período.
+* **`[US-06]` Painel Geral de Estoque com Semáforo Visual:** Visão unificada de todos os produtos ativos no **Formato A** com sinalização automática (**🔴 Vermelho** `<= Mínimo`, **🟡 Amarelo** entre Mínimo e Padrão, **🟢 Verde** `>= Padrão` e **Sem cor/Neutro** para produtos sem metas), ordenação padrão por criticidade com desempate alfabético (A–Z), filtros por Cor/Fornecedor, busca por nome, alternância para A–Z e detalhamento comercial (Custo, Venda Padrão, Ganho em R$ e % de Margem) + extrato *Ledger* ao clicar no item.
+
+### Fluxogramas Funcionais (TO-BE)
+
+#### 5. Conta Corrente na Account, Produtos Frequentes e Preço (`US-04` + Snapshot `US-05`)
+```mermaid
+flowchart TD
+    classDef operador fill:#1d4ed8,stroke:#93c5fd,color:#ffffff
+    classDef sistema fill:#15803d,stroke:#86efac,color:#ffffff
+
+    A(["Operador: Abre cadastro do cliente (Account)"]):::operador
+    B{"Sistema: Saldo Devedor > 0?"}:::sistema
+    C["Sistema: Exibe Saldo Devedor e Vendas em Aberto no topo<br/>(Histórico Financeiro segue recolhido na aba secundária)"]:::sistema
+    D["Sistema: Oculta completamente o bloco de cobrança<br/>(Tela limpa; Histórico Financeiro segue recolhido na aba)"]:::sistema
+    E{"Operador: Qual ação deseja fazer?"}:::operador
+
+    H1["Operador: Abre aba recolhida 'Histórico Financeiro'"]:::operador
+    H2(["Sistema: Exibe vendas anteriores, valores praticados,<br/>recebimentos e aplicações"]):::sistema
+
+    V1["Sistema: Busca compras dos últimos 90 dias e ordena<br/>Produtos Frequentes no topo (cliente novo vê lista padrão)"]:::sistema
+    V2["Operador: Seleciona Produto e Embalagem"]:::operador
+    V3{"Sistema: Existe preço diferenciado ativo (Y)<br/>para este cliente + embalagem?"}:::sistema
+    V4["Sistema: Pré-preenche preço Y (Preço-Base = Y)<br/>mantendo o campo editável"]:::sistema
+    V5["Sistema: Pré-preenche Preço Padrão global X (Preço-Base = X)<br/>mantendo o campo editável"]:::sistema
+    V6["Operador: Mantém o preço ou edita só para esta venda<br/>(sem alterar cadastro fixo X ou Y)"]:::operador
+    V7{"Sistema: Preço final varia mais de ±15%<br/>do Preço-Base carregado?"}:::sistema
+    V8{"Operador: Alerta Trava Suave (±15%):<br/>Confirma o preço digitado?"}:::operador
+    V9["Sistema: Conclui venda e grava Snapshot automático do custo<br/>vigente no item (Custo_Unitario_Epoca__c)"]:::sistema
+    V10(["Sistema: Venda concluída com preço validado<br/>e custo histórico congelado"]):::sistema
+
+    A --> B
+    B -->|"Sim"| C --> E
+    B -->|"Não (= 0)"| D --> E
+
+    E -->|"Consultar Histórico"| H1 --> H2
+    E -->|"Iniciar Nova Venda"| V1 --> V2 --> V3
+
+    V3 -->|"Sim"| V4 --> V6
+    V3 -->|"Não"| V5 --> V6
+
+    V6 --> V7
+    V7 -->|"Não"| V9 --> V10
+    V7 -->|"Sim"| V8
+    V8 -->|"Sim"| V9
+    V8 -->|"Não"| V6
+```
+
+#### 6. Painel Financeiro Gerencial (`US-05`)
+```mermaid
+flowchart TD
+    classDef operador fill:#1d4ed8,stroke:#93c5fd,color:#ffffff
+    classDef sistema fill:#15803d,stroke:#86efac,color:#ffffff
+    classDef verde fill:#166534,stroke:#4ade80,color:#ffffff
+    classDef vermelho fill:#b91c1c,stroke:#fca5a5,color:#ffffff
+
+    A(["Operador: Abre Painel Financeiro Gerencial"]):::operador
+    B["Sistema: Carrega período padrão 'Mês Atual'"]:::sistema
+    C["Operador: Mantém 'Mês Atual' ou alterna filtro<br/>para 'Hoje (Diário)' ou 'Semana Atual'"]:::operador
+
+    D1["Sistema (Bloco do Período): Calcula totais consolidados<br/>Faturamento, Custo com Snapshot, Total Recebido (observação)<br/>e Gráfico de Vendas por Dia"]:::sistema
+    D2["Sistema (Bloco Geral - independente do filtro):<br/>Carrega Total a Receber + Lista de Devedores (Saldo > 0)"]:::sistema
+
+    E{"Sistema: Resultado Consolidado > 0?<br/>(Faturamento - Custo - Impostos, com Impostos = 0)"}:::sistema
+    F1["Sistema: Exibe Resultado em VERDE<br/>(sem faixa amarela)"]:::verde
+    F2["Sistema: Exibe Resultado em VERMELHO<br/>(sem faixa amarela)"]:::vermelho
+
+    G{"Operador: Deseja abrir o cadastro<br/>de algum cliente devedor?"}:::operador
+    H1(["Operador: Análise gerencial concluída"]):::operador
+    H2["Operador: Clica no cliente na Lista de Devedores"]:::operador
+    H3(["Sistema: Abre direto a Account do cliente<br/>(conecta ao Fluxo 5)"]):::sistema
+
+    A --> B --> C
+    C --> D1 --> E
+    C --> D2 --> G
+
+    E -->|"Sim"| F1 --> G
+    E -->|"Não (<= 0)"| F2 --> G
+
+    G -->|"Não"| H1
+    G -->|"Sim"| H2 --> H3
+```
+
+#### 7. Painel Geral de Estoque com Semáforo Visual (`US-06`)
+```mermaid
+flowchart TD
+    classDef operador fill:#1d4ed8,stroke:#93c5fd,color:#ffffff
+    classDef sistema fill:#15803d,stroke:#86efac,color:#ffffff
+    classDef vermelho fill:#b91c1c,stroke:#fca5a5,color:#ffffff
+    classDef amarelo fill:#a16207,stroke:#fde047,color:#ffffff
+    classDef verde fill:#166534,stroke:#4ade80,color:#ffffff
+    classDef neutro fill:#4b5563,stroke:#d1d5db,color:#ffffff
+
+    A(["Operador: Abre Painel Geral de Estoque"]):::operador
+    B["Sistema: Carrega todos os produtos ativos em tela única<br/>no Formato A + Estoque Mínimo e Estoque Padrão"]:::sistema
+    C{"Sistema: Produto tem Estoque Mínimo<br/>e Estoque Padrão configurados?"}:::sistema
+
+    S0["Sistema: Classifica SEM COR (Neutro)<br/>no final da lista"]:::neutro
+    D{"Sistema: Qual a faixa do saldo atual?"}:::sistema
+    S1["Sistema: VERMELHO (Crítico)<br/>Saldo <= Estoque Mínimo"]:::vermelho
+    S2["Sistema: AMARELO (Atenção)<br/>Entre Mínimo e Padrão"]:::amarelo
+    S3["Sistema: VERDE (Abastecido)<br/>Saldo >= Estoque Padrão"]:::verde
+
+    E["Sistema: Ordena por padrão em Cor/Criticidade<br/>(Vermelho -> Amarelo -> Verde -> Sem cor)<br/>com desempate Alfabético (A-Z) dentro de cada faixa"]:::sistema
+    F["Operador: Analisa painel (opcional: busca por nome,<br/>filtra por Cor/Fornecedor ou alterna ordem para A-Z)<br/>e clica em um produto"]:::operador
+    G["Sistema: Abre tela detalhada do produto<br/>Resumo Comercial: Custo, Venda Padrão, Ganho R$ e Margem %<br/>+ Extrato de Movimentações (Ledger) e atalhos Entrada/Ajuste"]:::sistema
+    H(["Operador: Avalia necessidade de reajuste de preço<br/>ou movimentação de estoque"]):::operador
+
+    A --> B --> C
+    C -->|"Não"| S0 --> E
+    C -->|"Sim"| D
+    D -->|"Saldo <= Mínimo"| S1 --> E
+    D -->|"Entre Mínimo e Padrão"| S2 --> E
+    D -->|"Saldo >= Padrão"| S3 --> E
+
+    E --> F --> G --> H
+```
+
+---
+
+## Backlog Priorizado (Próximos Épicos)
+1. **Conciliação de PIX e Integração Bancária CNPJ** (separar informado vs. conferido + leitura da conta PJ para entradas/saídas via PIX e Saldo Líquido)
+2. **Estornos, Correções e Trocas (Venda e Financeiro)**
+3. **Rotas de Visita** (semanais, quinzenais e sob demanda, incluindo ordenação de clientes por rota)
+4. **Emissão Assistida de Pedidos de Compra** (geração de pedido para WhatsApp/PDF a partir dos lembretes)
+5. **Módulo Fiscal / Abatimento de Impostos** (inclusão de valores de nota fiscal na fórmula de resultado)
+6. **Controle de Despesas Operacionais** (contas fixas e pagamentos avulsos via PIX/dinheiro)
+7. **Saneamento e Carga de Dados** (levantamento real de catálogo, fatores, metas de estoque, custos e exceções de preço `Y` pré *Go-Live*)
