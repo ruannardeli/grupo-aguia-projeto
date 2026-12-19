@@ -14,6 +14,7 @@ Estudo de caso prático de transformação digital para uma operação real de a
 * **Estado Técnico (Org Salesforce):** Baseline de 11/09/2026 inalterada (Nova Venda, Financeiro/Recebimento, Cadastro CNPJ e Relatórios validados).
 * **Estado Funcional (`EP-01`):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
 * **Estado Funcional (`EP-02`):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
+* **Estado Funcional (`EP-03`):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
 
 ---
 
@@ -267,11 +268,156 @@ flowchart TD
 
 ---
 
+## Épico EP-03: Conciliação de PIX e Integração Bancária CNPJ
+
+### Histórias de Usuário Especificadas
+* **`[US-07]` Regras de Recebimento por Meio de Pagamento (Dinheiro, Cheque e PIX):** Baixa imediata no `Saldo Devedor` para **Dinheiro** e **Cheque** (cheques mantidos manuais por poderem ser repassados), enquanto pagamentos via **PIX** nascem como `PIX Informado (Pendente)` ou `PIX Agendado` (com data prevista obrigatória) **sem abater a dívida na confiança**. Exibe aviso transparente na `Account`, dispara alertas distintos ao Gestor (> 24h para informado na hora; após data prevista para agendado) e restringe ao perfil **Admin/Gestor** a ação auditável **"Confirmar PIX (Exceção / Conta Antiga)"**.
+* **`[US-08]` Integração Bancária CNPJ e Baixa Automática de PIX:** Leitura automática de entradas PIX na conta CNPJ com proteção contra duplicidade (`Id_Transacao_Banco__c`), conciliação automática de lançamentos pendentes/agendados (ou criação direta em PIX avulsos) abatendo vendas em aberto via **FIFO (mais antiga → mais recente)**, fila **"PIX a Identificar"** com memória de pagadores terceiros (`Pagador_Autorizado__c`) e tratamento auditável de divergências (**a menor:** manter no saldo devedor ou quitar por acerto externo/abatimento; **a maior/sobra:** manter crédito **Em Haver** ou encerrar sobra externamente).
+* **`[US-09]` Evolução do Painel Financeiro — Saldo Líquido Bancário (CNPJ) e Movimento em Dinheiro/Cheque:** Integração bancária estritamente **somente leitura** (entradas e saídas reais — PIX e boletos), card fixo de **Saldo Atual Real da Conta CNPJ** com **Extrato Bancário Simples** sob demanda, **Fluxo Bancário do Período** (Hoje/Semana/Mês) com semáforo de 3 estados (**🟢 Verde** `> 0`, **⚪ Neutro** `= 0`, **🔴 Vermelho** `< 0`), bloco separado com linhas distintas para **Dinheiro** e **Cheque**, indicador condicional de **Créditos de Clientes (Em Haver)** sem inflar o Faturamento e privacidade restrita ao perfil **Dono/Gestor**.
+
+### Fluxogramas Funcionais (TO-BE)
+
+#### 8. Regras de Recebimento por Meio de Pagamento e Alertas (`US-07`)
+```mermaid
+flowchart TD
+    classDef operador fill:#1d4ed8,stroke:#93c5fd,color:#ffffff
+    classDef sistema fill:#15803d,stroke:#86efac,color:#ffffff
+    classDef alerta fill:#b91c1c,stroke:#fca5a5,color:#ffffff
+
+    A(["Operador: Registra recebimento do cliente"]):::operador
+    B{"Operador: Qual o Meio de Pagamento?"}:::operador
+
+    D1["Sistema: Salva como 'Confirmado' e abate<br/>imediatamente o Saldo Devedor na Account"]:::sistema
+    D2(["Sistema: Recebimento físico concluído"]):::sistema
+
+    P1{"Operador: PIX foi pago na hora<br/>ou agendado?"}:::operador
+    P2["Sistema: Salva como 'PIX Informado (Pendente)'<br/>NÃO abate Saldo Devedor e exibe aviso na Account"]:::sistema
+    P3{"Sistema: Data Prevista informada?"}:::sistema
+    P4["Sistema: Bloqueia e exige Data Prevista"]:::alerta
+    P5["Sistema: Salva como 'PIX Agendado'<br/>NÃO abate Saldo Devedor e exibe aviso na Account"]:::sistema
+
+    M1{"Sistema (Monitoramento): Confirmado pelo banco<br/>em até 24h (Informado) ou até a Data Prevista (Agendado)?"}:::sistema
+    M2(["Sistema: Conciliado pelo banco<br/>(conecta ao Fluxo 9)"]):::sistema
+    M3["Sistema: Dispara alerta de PIX não recebido<br/>na fila do Gestor"]:::alerta
+
+    E1{"Sistema: Usuário tenta confirmar PIX manualmente.<br/>Possui perfil Admin/Gestor?"}:::sistema
+    E2(["Sistema: Ação bloqueada<br/>(operador comum não confirma PIX)"]):::alerta
+    E3["Operador (Gestor): Aciona 'Confirmar PIX (Exceção / Conta Antiga)'<br/>e informa motivo obrigatório"]:::operador
+    E4(["Sistema: Muda para 'PIX Confirmado (Exceção)',<br/>abate Saldo Devedor e limpa aviso pendente"]):::sistema
+
+    A --> B
+    B -->|"Dinheiro ou Cheque"| D1 --> D2
+    B -->|"PIX"| P1
+
+    P1 -->|"Pago na hora"| P2 --> M1
+    P1 -->|"Agendado"| P3
+    P3 -->|"Não"| P4 --> P1
+    P3 -->|"Sim"| P5 --> M1
+
+    M1 -->|"Sim"| M2
+    M1 -->|"Não (prazo vencido)"| M3 --> E1
+
+    E1 -->|"Não (Vendedor comum)"| E2
+    E1 -->|"Sim (Admin/Gestor)"| E3 --> E4
+```
+
+#### 9. Integração Bancária CNPJ, Baixa Automática FIFO e Divergências (`US-08`)
+```mermaid
+flowchart TD
+    classDef operador fill:#1d4ed8,stroke:#93c5fd,color:#ffffff
+    classDef sistema fill:#15803d,stroke:#86efac,color:#ffffff
+    classDef alerta fill:#b91c1c,stroke:#fca5a5,color:#ffffff
+
+    A(["Sistema: Lê entrada via PIX na conta bancária CNPJ"]):::sistema
+    B{"Sistema: Id_Transacao_Banco__c<br/>já foi processado antes?"}:::sistema
+    B1(["Sistema: Ignora transação<br/>(proteção anti-duplicidade)"]):::sistema
+
+    C{"Sistema: CPF/CNPJ pagador bate com Account<br/>ou Pagador_Autorizado__c?"}:::sistema
+    T1["Sistema: Envia transação para fila 'PIX a Identificar'"]:::alerta
+    T2["Operador (Gestor): Vincula à Account correta e (opcional)<br/>marca 'Salvar como Pagador Autorizado'"]:::operador
+
+    D["Sistema: Concilia PIX Informado/Agendado para 'PIX Conferido (Banco)'<br/>(ou cria recebimento confirmado se PIX avulso) e abate valor REAL<br/>recebido nas vendas em aberto via FIFO (mais antiga -> mais recente)"]:::sistema
+
+    E{"Sistema: Há divergência de valor<br/>(a menor que o informado ou maior que a dívida total)?"}:::sistema
+    E0(["Sistema: Baixa concluída e Saldo Devedor atualizado<br/>(se houver outras notas, FIFO absorve excedente)"]):::sistema
+
+    L1{"Operador/Gestor (Divergência A MENOR):<br/>Qual ação sobre a diferença?"}:::operador
+    L2(["Sistema: Mantém diferença no Saldo Devedor<br/>com aviso visível na Account"]):::sistema
+    L3(["Sistema: Quita diferença por Acerto Externo / Abatimento<br/>com registro auditável (sem alterar valor real do banco)"]):::sistema
+
+    G1{"Operador/Gestor (Sobra A MAIOR que a dívida total):<br/>Qual destino da sobra?"}:::operador
+    G2(["Sistema: Registra Saldo_Credito_Em_Haver__c na Account<br/>para abatimento em compras futuras"]):::sistema
+    G3(["Sistema: Encerra sobra externamente (devolução/troco)<br/>sem gerar crédito e grava auditoria"]):::sistema
+
+    A --> B
+    B -->|"Sim"| B1
+    B -->|"Não"| C
+
+    C -->|"Não (Terceiro)"| T1 --> T2 --> D
+    C -->|"Sim"| D
+
+    D --> E
+    E -->|"Não"| E0
+    E -->|"Recebido a Menor"| L1
+    E -->|"Maior que Dívida Total"| G1
+
+    L1 -->|"Manter no Saldo Devedor"| L2
+    L1 -->|"Quitar Diferença (Acerto Externo)"| L3
+
+    G1 -->|"Manter Crédito (Em Haver)"| G2
+    G1 -->|"Encerrar Sobra (Devolução/Externo)"| G3
+```
+
+#### 10. Evolução do Painel Financeiro — Caixa Bancário CNPJ e Movimento Físico (`US-09`)
+```mermaid
+flowchart TD
+    classDef operador fill:#1d4ed8,stroke:#93c5fd,color:#ffffff
+    classDef sistema fill:#15803d,stroke:#86efac,color:#ffffff
+    classDef verde fill:#166534,stroke:#4ade80,color:#ffffff
+    classDef vermelho fill:#b91c1c,stroke:#fca5a5,color:#ffffff
+    classDef neutro fill:#4b5563,stroke:#d1d5db,color:#ffffff
+
+    A(["Sistema (Integração Read-Only): Sincroniza saldo real,<br/>entradas e saídas da conta CNPJ (PIX e boletos)<br/>sem permissão de movimentação e sem duplicidade"]):::sistema
+    B["Operador: Acessa o Painel Financeiro"]:::operador
+    C{"Sistema: Usuário possui perfil<br/>Dono/Gestor?"}:::sistema
+    C1(["Sistema: Oculta/bloqueia Saldo Bancário,<br/>Fluxo CNPJ e Extrato Bancário"]):::vermelho
+
+    D1["Sistema (Card Fixo - independente do filtro):<br/>Exibe Saldo Atual Real da Conta CNPJ + indicador condicional<br/>'Créditos de Clientes (Em Haver)' se > 0 (sem inflar Faturamento)"]:::sistema
+    D2["Sistema (Bloco Físico do Período - separado do banco):<br/>Exibe Total em Dinheiro e Total em Cheque em linhas distintas<br/>(gastos em dinheiro vivo fora do cálculo)"]:::sistema
+
+    E["Operador: Seleciona período (Mês Atual, Semana Atual ou Hoje)"]:::operador
+    F["Sistema (Fluxo Bancário do Período): Soma Entradas confirmadas<br/>(ignora PIX Informado/Agendado) e Saídas reais CNPJ<br/>e calcula Saldo Líquido (Entradas - Saídas)"]:::sistema
+
+    G{"Sistema: Qual o sinal do<br/>Saldo Líquido do Período?"}:::sistema
+    S1["Sistema: Exibe em VERDE (> 0)"]:::verde
+    S2["Sistema: Exibe SEM COR / NEUTRO (= 0)"]:::neutro
+    S3["Sistema: Exibe em VERMELHO (< 0)"]:::vermelho
+
+    H{"Operador: Clica em Entradas ou Saídas<br/>para conferir lançamentos?"}:::operador
+    H1(["Operador: Consulta gerencial concluída"]):::operador
+    H2(["Sistema: Abre Extrato Bancário Simples sob demanda<br/>(Data, Tipo, Descrição/Favorecido e Valor)"]):::sistema
+
+    A --> B --> C
+    C -->|"Não (Vendedor comum)"| C1
+    C -->|"Sim (Dono/Gestor)"| D1
+    C -->|"Sim (Dono/Gestor)"| D2
+    C -->|"Sim (Dono/Gestor)"| E --> F --> G
+
+    G -->|"> 0"| S1 --> H
+    G -->|"= 0"| S2 --> H
+    G -->|"< 0"| S3 --> H
+
+    H -->|"Não"| H1
+    H -->|"Sim"| H2
+```
+
+---
+
 ## Backlog Priorizado (Próximos Épicos)
-1. **Conciliação de PIX e Integração Bancária CNPJ** (separar informado vs. conferido + leitura da conta PJ para entradas/saídas via PIX e Saldo Líquido)
-2. **Estornos, Correções e Trocas (Venda e Financeiro)**
-3. **Rotas de Visita** (semanais, quinzenais e sob demanda, incluindo ordenação de clientes por rota)
-4. **Emissão Assistida de Pedidos de Compra** (geração de pedido para WhatsApp/PDF a partir dos lembretes)
+1. **Estornos, Correções e Trocas (Venda e Financeiro)** (regras de cancelamento, devolução de mercadoria e impacto conjunto em estoque e financeiro)
+2. **Rotas de Visita** (semanais, quinzenais e sob demanda, incluindo ordenação de clientes por rota)
+3. **Emissão Assistida de Pedidos de Compra** (geração de pedido para WhatsApp/PDF a partir dos lembretes)
+4. **Geração Opcional de QR Code PIX Dinâmico (`txid`)** (evolução opcional para cobrança via WhatsApp ou venda, travando valor e conta destino)
 5. **Módulo Fiscal / Abatimento de Impostos** (inclusão de valores de nota fiscal na fórmula de resultado)
-6. **Controle de Despesas Operacionais** (contas fixas e pagamentos avulsos via PIX/dinheiro)
+6. **Controle de Despesas Operacionais** (contas fixas e classificação de pagamentos)
 7. **Saneamento e Carga de Dados** (levantamento real de catálogo, fatores, metas de estoque, custos e exceções de preço `Y` pré *Go-Live*)
