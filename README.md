@@ -13,7 +13,7 @@ Estudo de caso prático de transformação digital para uma operação real de a
 ## Status do Projeto
 * **Estado Técnico (Org Salesforce):** Baseline de 11/09/2026 inalterada (Nova Venda, Financeiro/Recebimento, Cadastro CNPJ e Relatórios validados).
 * **Estado Funcional (`EP-01`):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
-
+* **Estado Funcional (EP-02):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
 ---
 
 ## Épico EP-01: Produtos, Embalagens e Estoque
