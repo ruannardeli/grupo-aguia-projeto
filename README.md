@@ -5,7 +5,7 @@ Estudo de caso prático de transformação digital para uma operação real de a
 ## Visão Geral (Mini Project Charter)
 * **Objetivo de Negócio:** Reduzir a dependência de memória, anotações em papel e retrabalho na operação diária do atacado, mantendo a simplicidade de uso na rua como requisito central.
 * **Independência de Plataforma:** As regras de negócio são desenhadas de forma agnóstica (com o Salesforce atuando como laboratório de validação) para suportar futura implantação em uma plataforma financeiramente viável para um atacado pequeno.
-* **Gestão e Ferramentas:** GitHub Issues + GitHub Projects (Kanban: `Backlog` → `Discovery` → `Refinamento` → `Em Desenvolvimento` → `Homologação` → `Concluído`) e Miro (fluxogramas *TO-BE*).
+* **Gestão e Ferramentas:** GitHub Issues + GitHub Projects (Kanban: `Backlog` → `Discovery` → `Refinamento` → `Em Desenvolvimento` → `Homologação` → `Concluído`) e e Mermaid / Docs-as-Code (fluxogramas *TO-BE*).
 * **Fora de Escopo (Fase Atual):** ERP completo, emissão fiscal interna (mantida externa no Emissor Sebrae) e módulo complexo de cotações com fornecedores.
 
 ---
@@ -13,7 +13,8 @@ Estudo de caso prático de transformação digital para uma operação real de a
 ## Status do Projeto
 * **Estado Técnico (Org Salesforce):** Baseline de 11/09/2026 inalterada (Nova Venda, Financeiro/Recebimento, Cadastro CNPJ e Relatórios validados).
 * **Estado Funcional (`EP-01`):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
-* **Estado Funcional (EP-02):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
+* **Estado Funcional (`EP-02`):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
+
 ---
 
 ## Épico EP-01: Produtos, Embalagens e Estoque
@@ -139,12 +140,6 @@ flowchart TD
     A1 -->|"Sim"| A3 --> A4 --> A5
 ```
 
-## Backlog Priorizado (Próximos Épicos)
-1. **Conciliação de PIX** (separar informado vs. conferido)
-2. **Estornos, Correções e Trocas (Venda e Financeiro)**
-3. **Rotas de Visita** (semanais, quinzenais e sob demanda)
-4. **Emissão Assistida de Pedidos de Compra** (geração de pedido para WhatsApp/PDF a partir da sugestão)
-5. **Saneamento e Carga de Dados** (levantamento real de catálogo, fatores e estoques padrão pré *Go-Live*)
 
 ---
 
