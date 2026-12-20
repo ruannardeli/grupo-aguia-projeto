@@ -15,6 +15,7 @@ Estudo de caso prático de transformação digital para uma operação real de a
 * **Estado Funcional (`EP-01`):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
 * **Estado Funcional (`EP-02`):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
 * **Estado Funcional (`EP-03`):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
+* **Estado Funcional (`EP-04`):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
 
 ---
 
@@ -413,11 +414,170 @@ flowchart TD
 
 ---
 
+## Épico EP-04: Estornos, Correções e Trocas (Venda e Financeiro)
+
+### Histórias de Usuário Especificadas
+* **`[US-10]` Cancelamento de Venda (Estoque, Reposição do Carro e Financeiro):** Vendas fechadas (`Order`) nunca são editadas ou excluídas pelo vendedor comum. O cancelamento exige motivo obrigatório, altera o status para `Cancelada` (bloqueando duplicidade), devolve o estoque automaticamente via movimentação inversa no *Ledger* (`Movimentacao_Estoque__c`), limpa os itens da **Lista de Reposição do Carro** quando ainda pendentes (`Reposto_no_Carro__c = false`), estorna o impacto em Faturamento/Custo/Resultado (`US-05`) e `Saldo Devedor`, e oferece escolha flexível para valores já pagos (**Crédito Em Haver** ou **Devolução em Dinheiro/PIX** sem duplicar saídas bancárias). Vendedores comuns cancelam apenas vendas do mesmo dia (`HOJE`); cancelamentos retroativos e correções excepcionais de `Account` (cliente errado) ficam restritos ao perfil **Admin/Gestor**.
+* **`[US-11]` Devolução Parcial e Troca de Mercadoria (Repor no Estoque vs. Perdido/Avaria):** Ação rápida **"Registrar Troca / Devolução"** direto na `Account` (vínculo à `Order` opcional) com escolha obrigatória do estado do item devolvido: **Repor no Estoque** (entrada no *Ledger* na Unidade-Base) ou **Perdido / Avaria** (não soma ao estoque vendável e grava *Snapshot* de custo em **`Perdas / Avarias`** abatendo o Resultado no Painel Financeiro). Na troca, valida saldo do item novo, lança saída no *Ledger* + Lista de Reposição do Carro e fecha diferenças financeiras sem pontas soltas (`Novo > Devolvido`: Fiado, Dinheiro/Cheque ou PIX Informado/Agendado; `Devolvido > Novo`: abatimento FIFO + sobra em **Crédito Em Haver** ou **Devolução em Dinheiro/PIX**). Vendedor possui permissão mínima (`Create`/`Read` em `Troca_Devolucao__c`, sem editar/excluir nem controlar estoque manualmente).
+* **`[US-12]` Estorno de Recebimentos (Dinheiro/Cheque) e Reatribuição de PIX Confirmado:** Bloqueia edição e exclusão de `Recebimento__c` para vendedores comuns. Permite estorno auditável de **Dinheiro/Cheque** (desfazendo o FIFO, reabrindo notas, recompondo `Saldo Devedor` e removendo do bloco físico do painel) e cancelamento de **PIX Informado/Agendado** errado (limpando o aviso pendente na `Account`), restritos ao mesmo dia (`HOJE`) para vendedores e livres para **Admin/Gestor**. Para `PIX Conferido (Banco)` (imutável no caixa bancário CNPJ), libera exclusivamente ao **Admin/Gestor** a ação **"Reatribuir Cliente"**, com recálculo FIFO automático da conta incorreta para a correta, atualização instantânea do Painel Financeiro e checkbox preventivo para remover/atualizar `Pagador_Autorizado__c`.
+
+### Fluxogramas Funcionais (TO-BE)
+
+#### 11. Cancelamento de Venda — Estoque, Reposição e Financeiro (`US-10`)
+```mermaid
+flowchart TD
+    classDef operador fill:#1d4ed8,stroke:#93c5fd,color:#ffffff
+    classDef sistema fill:#15803d,stroke:#86efac,color:#ffffff
+    classDef alerta fill:#b91c1c,stroke:#fca5a5,color:#ffffff
+
+    A(["Operador: Aciona 'Cancelar Venda' na Order<br/>(edição e exclusão bloqueadas para Vendedor)"]):::operador
+    B{"Sistema: Venda já está<br/>com status 'Cancelada'?"}:::sistema
+    B1(["Sistema: Bloqueia cancelamento duplicado"]):::alerta
+
+    C{"Sistema: Data da venda é HOJE<br/>ou usuário é Admin/Gestor?"}:::sistema
+    C1(["Sistema: Bloqueia cancelamento retroativo<br/>(orienta solicitar ao Admin/Gestor)"]):::alerta
+
+    D["Operador: Informa Motivo_Cancelamento__c obrigatório"]:::operador
+    E["Sistema: Gera movimentações inversas no Ledger<br/>(devolve saldo na Unidade-Base)"]:::sistema
+
+    F{"Sistema: Itens ainda pendentes na<br/>Lista de Reposição do Carro?"}:::sistema
+    F1["Sistema: Remove itens da Lista de Reposição<br/>do Carro automaticamente"]:::sistema
+    F2["Sistema: Mantém ciclo atual do carro<br/>(devolve apenas ao estoque geral)"]:::sistema
+
+    G["Sistema: Muda status para 'Cancelada' com auditoria,<br/>estorna Faturamento/Custo/Resultado e reduz Saldo Devedor"]:::sistema
+
+    H{"Sistema: Venda já possuía valor pago<br/>aplicado (parcial ou total)?"}:::sistema
+    H0(["Sistema: Cancelamento concluído"]):::sistema
+
+    I{"Operador: Qual o destino<br/>do valor já pago?"}:::operador
+    I1(["Sistema: Soma valor em Saldo_Credito_Em_Haver__c<br/>na Account"]):::sistema
+    I2(["Sistema: Registra auditoria de Devolução (Dinheiro/PIX)<br/>sem duplicar saída bancária (PIX entra via US-09)"]):::sistema
+
+    A --> B
+    B -->|"Sim"| B1
+    B -->|"Não"| C
+
+    C -->|"Não (Vendedor retroativo)"| C1
+    C -->|"Sim"| D --> E --> F
+
+    F -->|"Sim (Reposto = false)"| F1 --> G
+    F -->|"Não (ciclo já concluído)"| F2 --> G
+
+    G --> H
+    H -->|"Não"| H0
+    H -->|"Sim"| I
+
+    I -->|"Crédito Em Haver"| I1
+    I -->|"Devolvido ao Cliente"| I2
+```
+
+#### 12. Devolução Parcial e Troca de Mercadoria (`US-11`)
+```mermaid
+flowchart TD
+    classDef operador fill:#1d4ed8,stroke:#93c5fd,color:#ffffff
+    classDef sistema fill:#15803d,stroke:#86efac,color:#ffffff
+    classDef alerta fill:#b91c1c,stroke:#fca5a5,color:#ffffff
+
+    A(["Operador: Aciona 'Registrar Troca / Devolução' na Account<br/>(vínculo à Order opcional; Vendedor apenas Create/Read)"]):::operador
+    B["Operador: Informa Item Devolvido, Quantidade,<br/>Motivo obrigatório e Condição do Item"]:::operador
+
+    C{"Operador: Qual o destino físico<br/>do item devolvido?"}:::operador
+    C1["Sistema: Gera entrada automática no Ledger<br/>(soma na Unidade-Base vendável)"]:::sistema
+    C2["Sistema: NÃO repõe estoque vendável; grava Snapshot<br/>de custo em 'Perdas / Avarias' (abate Resultado US-05)"]:::sistema
+
+    D{"Operador: Cliente levará<br/>item novo na troca?"}:::operador
+    D1{"Sistema: Item novo possui saldo<br/>suficiente na Unidade-Base?"}:::sistema
+    D2(["Sistema: Bloqueia troca por estoque insuficiente"]):::alerta
+    D3["Sistema: Gera saída no Ledger e acumula<br/>item novo na Lista de Reposição do Carro (US-03)"]:::sistema
+
+    E["Sistema: Calcula Diferença = Valor Novo - Valor Devolvido"]:::sistema
+    F{"Sistema: Qual o sinal<br/>da Diferença Financeira?"}:::sistema
+
+    F0(["Sistema: Salva Troca_Devolucao__c<br/>sem etapa financeira (= R$ 0,00)"]):::sistema
+
+    P1{"Operador (Diferença a Pagar > 0):<br/>Escolhe forma de fechamento"}:::operador
+    P2(["Sistema: A Prazo (Fiado) soma no Saldo Devedor;<br/>Dinheiro/Cheque baixa na hora; PIX segue US-07/US-08"]):::sistema
+
+    R1["Sistema (Diferença a Favor do Cliente < 0):<br/>Se Saldo Devedor > 0, abate notas via FIFO"]:::sistema
+    R2{"Sistema: Restou sobra a restituir<br/>(ou cliente já estava zerado)?"}:::sistema
+    R3(["Sistema: Devolução/Troca concluída"]):::sistema
+    R4{"Operador: Qual o destino<br/>da sobra ao cliente?"}:::operador
+    R5(["Sistema: Registra em Saldo_Credito_Em_Haver__c na Account"]):::sistema
+    R6(["Sistema: Grava auditoria de Devolução (Dinheiro/PIX);<br/>reembolso PIX reflete automaticamente no extrato US-09"]):::sistema
+
+    A --> B --> C
+    C -->|"Repor no Estoque"| C1 --> D
+    C -->|"Perdido / Avaria"| C2 --> D
+
+    D -->|"Não (Devolução)"| E
+    D -->|"Sim (Troca)"| D1
+    D1 -->|"Não"| D2
+    D1 -->|"Sim"| D3 --> E
+
+    E --> F
+    F -->|"= 0"| F0
+    F -->|"> 0"| P1 --> P2
+    F -->|"< 0"| R1 --> R2
+
+    R2 -->|"Não"| R3
+    R2 -->|"Sim"| R4
+    R4 -->|"Crédito Em Haver"| R5
+    R4 -->|"Devolvido ao Cliente"| R6
+```
+
+#### 13. Estorno de Recebimentos e Reatribuição de PIX Confirmado (`US-12`)
+```mermaid
+flowchart TD
+    classDef operador fill:#1d4ed8,stroke:#93c5fd,color:#ffffff
+    classDef sistema fill:#15803d,stroke:#86efac,color:#ffffff
+    classDef alerta fill:#b91c1c,stroke:#fca5a5,color:#ffffff
+
+    A(["Operador/Gestor: Seleciona Recebimento__c salvo<br/>(edição e exclusão direta bloqueadas para Vendedor)"]):::operador
+    B{"Sistema: Qual o tipo/status<br/>do recebimento?"}:::sistema
+
+    P1{"Sistema: Data é HOJE ou<br/>usuário é Admin/Gestor?"}:::sistema
+    P2(["Sistema: Bloqueia e orienta solicitar ao Admin/Gestor"]):::alerta
+    P3["Operador: Informa motivo obrigatório"]:::operador
+    P4(["Sistema: Muda para 'Cancelado', limpa aviso pendente<br/>na Account e evita alertas falsos"]):::sistema
+
+    D0{"Sistema: Já está Estornado?"}:::sistema
+    D1(["Sistema: Bloqueia estorno duplicado"]):::alerta
+    D2{"Sistema: Data é HOJE ou<br/>usuário é Admin/Gestor?"}:::sistema
+    D3(["Sistema: Bloqueia estorno retroativo<br/>(solicitar ao Admin/Gestor com justificativa)"]):::alerta
+    D4["Operador: Informa motivo obrigatório"]:::operador
+    D5(["Sistema: Muda para 'Estornado' (sem apagar), desfaz FIFO<br/>reabrindo notas, recompõe Saldo Devedor e remove do bloco físico"]):::sistema
+
+    X1{"Sistema: PIX Conferido (Banco) é imutável no caixa.<br/>Usuário possui perfil Admin/Gestor?"}:::sistema
+    X2(["Sistema: Ação bloqueada para Vendedor comum"]):::alerta
+    X3["Operador (Gestor): Aciona 'Reatribuir Cliente', informa<br/>Cliente B, motivo e (opcional) limpa/atualiza Pagador_Autorizado__c"]:::operador
+    X4["Sistema: Desfaz FIFO ou Crédito Em Haver no Cliente A<br/>(recompondo saldo devedor exato anterior)"]:::sistema
+    X5["Sistema: Aplica valor no Cliente B via FIFO<br/>(se exceder dívida, abre escolha Em Haver vs. Encerrar Sobra)"]:::sistema
+    X6(["Sistema: Atualiza Painel Financeiro (Devedores, Total a Receber<br/>e Em Haver) mantendo Saldo Atual Real CNPJ intacto"]):::sistema
+
+    A --> B
+    B -->|"PIX Informado / Agendado"| P1
+    P1 -->|"Não (retroativo)"| P2
+    P1 -->|"Sim"| P3 --> P4
+
+    B -->|"Dinheiro / Cheque Confirmado"| D0
+    D0 -->|"Sim"| D1
+    D0 -->|"Não"| D2
+    D2 -->|"Não (retroativo)"| D3
+    D2 -->|"Sim"| D4 --> D5
+
+    B -->|"PIX Conferido (Banco)"| X1
+    X1 -->|"Não"| X2
+    X1 -->|"Sim"| X3 --> X4 --> X5 --> X6
+```
+
+---
+
 ## Backlog Priorizado (Próximos Épicos)
-1. **Estornos, Correções e Trocas (Venda e Financeiro)** (regras de cancelamento, devolução de mercadoria e impacto conjunto em estoque e financeiro)
-2. **Rotas de Visita** (semanais, quinzenais e sob demanda, incluindo ordenação de clientes por rota)
-3. **Emissão Assistida de Pedidos de Compra** (geração de pedido para WhatsApp/PDF a partir dos lembretes)
-4. **Geração Opcional de QR Code PIX Dinâmico (`txid`)** (evolução opcional para cobrança via WhatsApp ou venda, travando valor e conta destino)
-5. **Módulo Fiscal / Abatimento de Impostos** (inclusão de valores de nota fiscal na fórmula de resultado)
-6. **Controle de Despesas Operacionais** (contas fixas e classificação de pagamentos)
-7. **Saneamento e Carga de Dados** (levantamento real de catálogo, fatores, metas de estoque, custos e exceções de preço `Y` pré *Go-Live*)
+1. **Rotas de Visita** (semanais, quinzenais e sob demanda, incluindo ordenação de clientes por rota)
+2. **Emissão Assistida de Pedidos de Compra** (geração de pedido para WhatsApp/PDF a partir dos lembretes)
+3. **Geração Opcional de QR Code PIX Dinâmico (`txid`)** (evolução opcional para cobrança via WhatsApp ou venda, travando valor e conta destino)
+4. **Módulo Fiscal / Abatimento de Impostos** (inclusão de valores de nota fiscal na fórmula de resultado)
+5. **Controle de Despesas Operacionais** (contas fixas e classificação de pagamentos)
+6. **Saneamento e Carga de Dados** (levantamento real de catálogo, fatores, metas de estoque, custos e exceções de preço `Y` pré *Go-Live*)
+
+
