@@ -16,6 +16,7 @@ Estudo de caso prático de transformação digital para uma operação real de a
 * **Estado Funcional (`EP-02`):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
 * **Estado Funcional (`EP-03`):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
 * **Estado Funcional (`EP-04`):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
+* **Estado Funcional (`EP-05`):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
 
 ---
 
@@ -569,15 +570,94 @@ flowchart TD
     X1 -->|"Não"| X2
     X1 -->|"Sim"| X3 --> X4 --> X5 --> X6
 ```
+---
+
+## Épico EP-05: Rotas de Visita (Semanais, Quinzenais e Sob Demanda)
+
+### Histórias de Usuário Especificadas
+* **`[US-13]` Cadastro de Rotas Flexíveis, Frequência de Clientes e Montagem da Rota do Dia:** Rotas nomeadas livremente (sem calendário fixo rígido) com relacionamento muitos-para-muitos via *Junction Object* (`Rota__c` × `Item_Rota__c` × `Account`), permitindo que clientes semanais participem de múltiplas rotas (ex.: Rota X e Rota Y) com ordens próprias (`Ordem_Visita__c`) enquanto clientes quinzenais ficam apenas na sua respectiva rota. Inclui a fila **"A Visitar (Sob Demanda)"** (`Solicitacao_Visita__c`) para encaixe em 1 toque na montagem da Rota do Dia, dispensa prévia caso o cliente avise no WhatsApp que não compra hoje e restrição de cadastro/edição estrutural das rotas fixas ao perfil **Admin/Gestor**.
+* **`[US-14]` Execução da Rota do Dia, Entregas de WhatsApp ("Apenas Entregar") e Visitas sem Venda:** Lista enxuta na ordem cadastrada (exibindo endereço/bairro/referência da `Account` e tags discretas de `Saldo Devedor > 0` ou `PIX Agendado` vencendo hoje) com liberdade para atender fora de ordem e conclusão automática da parada ao registrar venda presencial, recebimento ou troca. Pedidos antecipados de WhatsApp (`Pedido_Antecipado_Entregar__c = true`) destacam a parada na cor **`Apenas Entregar`** até 1 toque em **"Confirmar Entrega"**. Visitas sem venda gravam horário automático e motivo (*Estava fechado*, *Comprador não estava*, *Abastecido*) com escolha entre **"Voltar depois"** (mantém na rota) e **"Não voltar hoje"** (encerra a parada), aparecendo no histórico recolhido da própria `Account` sem painel extra. À meia-noite, paradas não atendidas encerram como `Não Visitado` (sem poluir o histórico do cliente) e devolvem solicitações não atendidas à fila `"A Visitar"`.
+
+### Fluxogramas Funcionais (TO-BE)
+
+#### 14. Cadastro de Rotas N:N, Fila "A Visitar" e Montagem da Rota do Dia (`US-13`)
+```mermaid
+flowchart TD
+    classDef operador fill:#1d4ed8,stroke:#93c5fd,color:#ffffff
+    classDef sistema fill:#15803d,stroke:#86efac,color:#ffffff
+    classDef alerta fill:#b91c1c,stroke:#fca5a5,color:#ffffff
+
+    A(["Admin/Gestor: Mantém rotas flexíveis N:N<br/>Rota__c + Item_Rota__c com Ordem_Visita__c<br/>(bloqueia duplicidade e edição por Vendedor)"]):::operador
+    B["Operador/Gestor: Cliente sem rota fixa chama no WhatsApp<br/>e entra na fila 'A Visitar' (Solicitacao_Visita__c = Pendente)"]:::operador
+
+    C["Operador: Inicia o dia e escolhe qual Rota__c vai rodar"]:::operador
+    D["Sistema: Gera Rota_Dia__c e carrega Parada_Rota_Dia__c<br/>na ordem exata cadastrada com endereço da Account"]:::sistema
+
+    E{"Sistema: Existem clientes Pendentes<br/>na fila 'A Visitar'?"}:::sistema
+    E1["Operador: Vê alerta discreto com bairro/cidade e puxa<br/>em 1 toque os clientes que fazem sentido no trajeto"]:::operador
+    E2["Sistema: Inclui clientes puxados na Rota do Dia<br/>(não selecionados seguem Pendentes na fila)"]:::sistema
+
+    F{"Operador: Algum cliente avisou no WhatsApp<br/>antes de sair que não comprará hoje?"}:::operador
+    F1["Operador: Marca 'Dispensado / Não compra hoje'"]:::operador
+    F2["Sistema: Remove cliente dos pendentes do dia<br/>e registra dispensa no histórico da Account"]:::sistema
+
+    G(["Sistema: Rota do Dia pronta para execução na rua<br/>(conecta ao Fluxo 15)"]):::sistema
+
+    A --> C --> D --> E
+    B -.-> E
+    E -->|"Sim"| E1 --> E2 --> F
+    E -->|"Não"| F
+    F -->|"Sim"| F1 --> F2 --> G
+    F -->|"Não"| G
+```
+
+#### 15. Execução da Rota do Dia, "Apenas Entregar", Visitas sem Venda e Virada do Dia (`US-14`)
+```mermaid
+flowchart TD
+    classDef operador fill:#1d4ed8,stroke:#93c5fd,color:#ffffff
+    classDef sistema fill:#15803d,stroke:#86efac,color:#ffffff
+    classDef destaque fill:#b45309,stroke:#fcd34d,color:#ffffff
+    classDef alerta fill:#b91c1c,stroke:#fca5a5,color:#ffffff
+
+    A(["Operador: Abre Rota do Dia na ordem cadastrada<br/>(vê endereço + tags discretas de Saldo Devedor / PIX Hoje;<br/>pode atender qualquer cliente fora de sequência)"]):::operador
+
+    W{"Sistema: Cliente tem venda marcada como<br/>'Pedido antecipado (Apenas Entregar)'?"}:::sistema
+    W1["Sistema: Destaca parada na cor 'Apenas Entregar'<br/>(NÃO pula o cliente na rota)"]:::destaque
+    W2["Operador: Chega ao local e toca em 'Confirmar Entrega'<br/>(com atalho rápido de pagamento)"]:::operador
+
+    B{"Operador: O que aconteceu<br/>no atendimento na porta?"}:::operador
+    B1["Sistema: Conclui parada automaticamente<br/>e marca 'A Visitar' como Atendida (se aplicável)"]:::sistema
+
+    S1["Operador: Aciona 'Sem Venda', escolhe motivo<br/>(Fechado / Comprador ausente / Abastecido)<br/>e sistema grava hora automaticamente"]:::operador
+    S2{"Operador: Voltar depois<br/>ou Não voltar hoje?"}:::operador
+    S3["Sistema: Mantém parada na Rota do Dia<br/>com status 'Voltar Depois'"]:::destaque
+    S4["Sistema: Encerra parada, remove dos pendentes<br/>e exibe registro no Histórico recolhido da Account"]:::sistema
+
+    M1{"Sistema (Virada 00:00): Sobraram paradas<br/>Pendentes / Voltar Depois / Apenas Entregar?"}:::sistema
+    M2(["Sistema: Rota do Dia encerrada com tudo concluído"]):::sistema
+    M3["Sistema: Marca sobras como 'Não Visitado'<br/>(sem poluir Histórico da Account se não houve tentativa)<br/>e devolve clientes da fila 'A Visitar' para Pendente"]:::alerta
+
+    A --> W
+    W -->|"Sim (WhatsApp)"| W1 --> W2 --> B1
+    W -->|"Não"| B
+
+    B -->|"Venda presencial / Recebimento / Troca"| B1 --> M1
+    B -->|"Sem venda"| S1 --> S2
+
+    S2 -->|"Voltar depois"| S3 --> M1
+    S2 -->|"Não voltar hoje"| S4 --> M1
+
+    M1 -->|"Não"| M2
+    M1 -->|"Sim"| M3
+```
 
 ---
 
 ## Backlog Priorizado (Próximos Épicos)
-1. **Rotas de Visita** (semanais, quinzenais e sob demanda, incluindo ordenação de clientes por rota)
-2. **Emissão Assistida de Pedidos de Compra** (geração de pedido para WhatsApp/PDF a partir dos lembretes)
-3. **Geração Opcional de QR Code PIX Dinâmico (`txid`)** (evolução opcional para cobrança via WhatsApp ou venda, travando valor e conta destino)
-4. **Módulo Fiscal / Abatimento de Impostos** (inclusão de valores de nota fiscal na fórmula de resultado)
-5. **Controle de Despesas Operacionais** (contas fixas e classificação de pagamentos)
-6. **Saneamento e Carga de Dados** (levantamento real de catálogo, fatores, metas de estoque, custos e exceções de preço `Y` pré *Go-Live*)
+1. **Emissão Assistida de Pedidos de Compra** (geração de pedido para WhatsApp/PDF a partir dos lembretes de compra)
+2. **Geração Opcional de QR Code PIX Dinâmico (`txid`)** (evolução opcional para cobrança via WhatsApp ou venda, travando valor e conta destino)
+3. **Módulo Fiscal / Abatimento de Impostos** (inclusão de valores de nota fiscal na fórmula de resultado)
+4. **Controle de Despesas Operacionais** (contas fixas e classificação de pagamentos)
+5. **Saneamento e Carga de Dados** (levantamento real de catálogo, fatores, metas de estoque, custos e exceções de preço `Y` pré *Go-Live*)
 
 
