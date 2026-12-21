@@ -21,6 +21,7 @@ Estudo de caso prático de transformação digital para uma operação real de a
 * **Estado Funcional (`EP-06`):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
 * **Estado Funcional (`EP-07`):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
 * **Estado Funcional (`EP-08`):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
+* **Estado Funcional (`EP-09`):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
 
 ---
 
@@ -941,6 +942,111 @@ flowchart TD
 
 ---
 
-## Backlog Priorizado (Próximos Épicos)
-1. **Controle de Despesas Operacionais** (contas fixas mensais como DARF INSS Pró-labore e Mensalidade do Contador, além de classificação de saídas bancárias)
-2. **Saneamento e Carga de Dados** (levantamento real de catálogo, fatores, metas de estoque, custos, exceções de preço `Y` e validação fiscal de `NCM`/`CSOSN`/`CFOP` com o contador pré *Go-Live*)
+## Épico EP-09: Controle de Despesas Operacionais
+
+### Histórias de Usuário Especificadas
+* **`[US-21]` Cadastro de Contas Fixas, Classificação de Saídas CNPJ e Despesas Avulsas:** Cadastro enxuto de contas recorrentes (`Conta_Fixa__c`) mensais (ex.: Mensalidade do Contador R$ 450,00; DARF INSS Pró-labore R$ 209,11; futura mensalidade do sistema) e anuais (ex.: Renovação Certificado A1 R$ 200,00) com lembrete diário disparado **somente no dia do vencimento e apenas se ainda não paga**. Integra-se às saídas bancárias da `US-09` (`Movimentacao_Bancaria__c`) classificando cada débito com memória automática por favorecido (`Regra_Classificacao_Banco__c`) para evitar dupla contagem: **Despesa Operacional** (*Contabilidade*, *INSS Pró-labore*, *Combustível*, *Manutenção do Veículo*, *Sistema / Certificado Digital*, *Outros*), **Compra de Mercadoria** (custo já apurado via *Snapshot* na `US-05`), **Imposto (DAS)** (já abatido por competência na `US-20`) e **Transferência / Retirada**. Realiza baixa automática de contas fixas correspondentes (anti-duplicidade por movimentação bancária única), lança despesas anuais/esporádicas inteiras no mês do pagamento e permite registrar despesas avulsas pagas fora do banco (ex.: combustível em dinheiro) sem exigir CNPJ. Acesso 100% restrito ao perfil **Dono/Gestor**.
+* **`[US-22]` Evolução do Painel Financeiro — Despesas Operacionais e Lucro Líquido Real:** Evolui o bloco gerencial do Painel Financeiro (`US-05`) exibindo a escada completa: **Resultado das Vendas** (linha neutra de referência), **(-) Despesas Operacionais** e **(=) Lucro Líquido Real** com semáforo de 3 estados alinhado à `US-09` (**🟢 Verde** `> 0`, **⚪ Neutro** `= 0`, **🔴 Vermelho** `< 0`). Funciona em **Hoje** e **Semana Atual** (somando apenas despesas pagas naquele recorte, sem rateio artificial), **Mês Atual** (padrão) e consulta de **meses anteriores fechados** (`US-20`). Clicar em `Despesas Operacionais` abre o detalhamento por categoria e itens individuais; quando houver saídas pendentes em `"Saídas a Classificar"` (`US-21`) ou contas fixas vencidas sem baixa, exibe aviso discreto ao lado da linha com atalho em 1 clique (sumindo automaticamente quando tudo estiver resolvido). Acesso restrito ao perfil **Dono/Gestor**.
+
+### Fluxogramas Funcionais (TO-BE)
+
+#### 22. Contas Fixas, Classificação de Saídas CNPJ e Despesas Avulsas (`US-21`)
+```mermaid
+flowchart TD
+    classDef operador fill:#1d4ed8,stroke:#93c5fd,color:#ffffff
+    classDef sistema fill:#15803d,stroke:#86efac,color:#ffffff
+    classDef alerta fill:#b91c1c,stroke:#fca5a5,color:#ffffff
+
+    A(["Dono/Gestor ou Sincronização Bancária (US-09)"]):::operador
+    P0{"Sistema: Acesso administrativo?<br/>(Módulo restrito ao Dono/Gestor)"}:::sistema
+    P1(["Sistema: Bloqueado/oculto para perfil Vendedor"]):::alerta
+
+    O{"Origem da despesa / evento?"}:::sistema
+
+    B1["Sistema: Recebe nova saída da conta CNPJ<br/>(Movimentacao_Bancaria__c)"]:::sistema
+    B2{"Sistema: Existe regra de memória<br/>em Regra_Classificacao_Banco__c?"}:::sistema
+    B3["Sistema: Envia para fila 'Saídas a Classificar'"]:::alerta
+    B4["Dono/Gestor: Classifica saída e (opcional)<br/>salva regra de memória para o favorecido"]:::operador
+
+    T1{"Sistema: Qual o Tipo de Saída?"}:::sistema
+    T2(["Sistema: Ignora em Despesas Operacionais<br/>(evita dupla contagem com Snapshot US-05 ou DAS US-20)"]):::sistema
+    T3["Sistema: Cria Despesa_Operacional__c integral na data<br/>(anti-duplicidade por Movimentacao_Bancaria__c)<br/>e marca Conta_Fixa__c correspondente como 'Paga'"]:::sistema
+
+    M1["Dono/Gestor: Lança despesa avulsa fora do banco<br/>(Categoria, Valor, Data e Descrição opcional; sem CNPJ)"]:::operador
+    M2["Sistema: Grava Despesa_Operacional__c integral<br/>no mês do pagamento"]:::sistema
+
+    L1["Sistema (Job 08h): Verifica Conta_Fixa__c<br/>com vencimento HOJE"]:::sistema
+    L2{"Sistema: Conta já consta como 'Paga'<br/>na competência atual?"}:::sistema
+    L3(["Sistema: Nenhum alerta exibido (sem ruído)"]):::sistema
+    L4(["Sistema: Dispara lembrete de vencimento<br/>ao Dono/Gestor até a baixa"]):::alerta
+
+    F(["Sistema: Despesas atualizadas em tempo real<br/>(conecta ao Fluxo 23 - Painel Financeiro)"]):::sistema
+
+    A --> P0
+    P0 -->|"Não"| P1
+    P0 -->|"Sim"| O
+
+    O -->|"Saída na Conta CNPJ"| B1 --> B2
+    B2 -->|"Não"| B3 --> B4 --> T1
+    B2 -->|"Sim"| T1
+
+    T1 -->|"Compra Mercadoria / DAS / Retirada"| T2
+    T1 -->|"Despesa Operacional"| T3 --> F
+
+    O -->|"Despesa Avulsa (Dinheiro/Fora do Banco)"| M1 --> M2 --> F
+
+    O -->|"Rotina Diária de Vencimentos"| L1 --> L2
+    L2 -->|"Sim"| L3
+    L2 -->|"Não"| L4
+```
+
+#### 23. Evolução do Painel Financeiro — Despesas Operacionais e Lucro Líquido Real (`US-22`)
+```mermaid
+flowchart TD
+    classDef operador fill:#1d4ed8,stroke:#93c5fd,color:#ffffff
+    classDef sistema fill:#15803d,stroke:#86efac,color:#ffffff
+    classDef alerta fill:#b91c1c,stroke:#fca5a5,color:#ffffff
+    classDef verde fill:#166534,stroke:#4ade80,color:#ffffff
+    classDef vermelho fill:#b91c1c,stroke:#fca5a5,color:#ffffff
+    classDef neutro fill:#4b5563,stroke:#d1d5db,color:#ffffff
+
+    A(["Dono/Gestor: Abre Painel Financeiro (US-05)"]):::operador
+    P0{"Sistema: Usuário possui perfil Dono/Gestor?"}:::sistema
+    P1(["Sistema: Oculta/bloqueia Despesas Operacionais,<br/>pendências e Lucro Líquido Real (Vendedor sem acesso)"]):::alerta
+
+    F1["Dono/Gestor: Seleciona período<br/>(Mês Atual padrão, Hoje, Semana Atual ou Mês Anterior fechado)"]:::operador
+    C1["Sistema: Calcula Resultado das Vendas (linha neutra)<br/>Faturamento - Custo Snapshot - Perdas/Avarias - Impostos (US-20)"]:::sistema
+    C2["Sistema: Soma Despesa_Operacional__c pagas no período<br/>(sem rateio artificial em Hoje/Semana)<br/>e calcula Lucro Líquido Real = Resultado das Vendas - Despesas"]:::sistema
+
+    W1{"Sistema: Existem 'Saídas a Classificar' ou<br/>Contas Fixas vencidas sem baixa no período?"}:::sistema
+    W2["Sistema: Exibe aviso discreto ao lado de Despesas Operacionais<br/>com atalho em 1 clique para resolução (lucro provisório)"]:::alerta
+    W3["Sistema: Oculta aviso de pendências (tela limpa)"]:::sistema
+
+    S1{"Sistema: Qual o sinal do<br/>Lucro Líquido Real?"}:::sistema
+    S2["Sistema: Exibe em VERDE (> 0)"]:::verde
+    S3["Sistema: Exibe SEM COR / NEUTRO (= 0)"]:::neutro
+    S4["Sistema: Exibe em VERMELHO (< 0)"]:::vermelho
+
+    D1{"Dono/Gestor: Clica em 'Despesas Operacionais'<br/>para analisar categorias?"}:::operador
+    D2(["Dono/Gestor: Análise gerencial concluída"]):::operador
+    D3(["Sistema: Abre detalhamento agrupado por Categoria<br/>+ lista de lançamentos individuais do período"]):::sistema
+
+    A --> P0
+    P0 -->|"Não"| P1
+    P0 -->|"Sim"| F1 --> C1 --> C2 --> W1
+
+    W1 -->|"Sim"| W2 --> S1
+    W1 -->|"Não"| W3 --> S1
+
+    S1 -->|"> 0"| S2 --> D1
+    S1 -->|"= 0"| S3 --> D1
+    S1 -->|"< 0"| S4 --> D1
+
+    D1 -->|"Não"| D2
+    D1 -->|"Sim"| D3
+```
+
+---
+
+## Backlog Priorizado (Próxima Etapa — Pré Go-Live)
+1. **Saneamento e Carga de Dados** (levantamento real de catálogo, fatores de conversão, metas de estoque, custos, exceções de preço `Y`, contas fixas mensais/anuais e validação fiscal de `NCM`/`CSOSN`/`CFOP` com o contador pré *Go-Live*)
