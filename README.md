@@ -7,6 +7,7 @@ Estudo de caso prático de transformação digital para uma operação real de a
 * **Independência de Plataforma:** As regras de negócio são desenhadas de forma agnóstica (com o Salesforce atuando como laboratório de validação) para suportar futura implantação em uma plataforma financeiramente viável para um atacado pequeno.
 * **Gestão e Ferramentas:** GitHub Issues + GitHub Projects (Kanban: `Backlog` → `Discovery` → `Refinamento` → `Em Desenvolvimento` → `Homologação` → `Concluído`) e Mermaid / Docs-as-Code (fluxogramas *TO-BE*).
 * **Fora de Escopo (Fase Atual):** ERP completo, emissão fiscal interna (mantida externa no Emissor Sebrae) e módulo complexo de cotações com fornecedores.
+* **Fora de Escopo (Fase Atual):** ERP completo, escrituração contábil/SPED (substituir o contador) e módulo complexo de cotações com fornecedores *(emissão automatizada de NF-e via API + Certificado A1 incorporada no `EP-08`)*.
 
 ---
 
@@ -19,6 +20,7 @@ Estudo de caso prático de transformação digital para uma operação real de a
 * **Estado Funcional (`EP-05`):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
 * **Estado Funcional (`EP-06`):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
 * **Estado Funcional (`EP-07`):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
+* **Estado Funcional (`EP-08`):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
 
 ---
 
@@ -856,7 +858,89 @@ flowchart TD
 
 ---
 
+## Épico EP-08: Módulo Fiscal (Emissão Automatizada de NF-e e Abatimento de Impostos)
+
+### Histórias de Usuário Especificadas
+* **`[US-19]` Pré-Marcação Fiscal na `Account` e Emissão Automatizada de NF-e (Certificado A1):** Novos campos na `Account` (`Exige_Nota_Fiscal__c`, `Inscricao_Estadual__c`, `Indicador_IE__c` e `Email_Fiscal__c`) pré-marcando automaticamente a emissão nas vendas de clientes que exigem nota, com padrão fiscal configurável no Produto (`Codigo_Fiscal__c`, `NCM__c`, `CSOSN__c`, `CFOP_Padrao__c` coerentes em par `5102/0102` e `5405/0500`, e `Unidade_Fiscal__c` invisíveis na venda). Vendas marcadas ficam na fila `Aguardando Emissão` (permitindo edição/correção manual ou remoção pelo **Admin/Gestor** antes do disparo) até o lote comercial diário configurável (padrão `08:00` da manhã seguinte, com disparo antecipado às `18:00` no último dia do mês e botão opcional **"Emitir Agora"**). Ao autorizar na SEFAZ via API Fiscal + Certificado A1, envia DANFE + XML automaticamente por e-mail ao cliente (com atalho de 1 toque no WhatsApp) e dispara no dia 1º de cada mês o pacote `.ZIP` com todos os XMLs autorizados/cancelados ao contador. Garante resiliência offline (enfileira ao sincronizar sem perder notas), fila legível para rejeições SEFAZ, integração automática com cancelamentos da `US-10` e acesso administrativo restrito ao perfil **Dono/Gestor**.
+* **`[US-20]` Abatimento de Impostos no Painel Financeiro (Estimativa Simples Nacional + Fechamento Real do DAS):** Configuração de alíquotas efetivas estimadas do Simples Nacional diferenciando itens sem ST (`5102/0102`) de itens com ST (`5405/0500`, sem ICMS). Durante o mês (Hoje, Semana Atual e Mês Atual), o Painel Financeiro (`US-05`) calcula automaticamente **`Impostos (Estimado)`** apenas sobre vendas com NF-e marcada/autorizada, ignorando vendas sem nota e retirando imediatamente notas canceladas ou ajustadas antes do lote. Todo dia 10, exibe lembrete discreto pro Gestor lançar a guia real do **DAS** (`Guia_Imposto__c`, com leitura automática do PDF ou entrada manual), substituindo a estimativa por **`Impostos (DAS Real)`** na competência correta (sem distorcer o mês do pagamento e sem duplicar saídas bancárias da `US-09`), com sugestão de calibração de alíquota, edição auditável pelo Admin, anti-duplicidade por competência, consulta histórica de meses fechados e acesso exclusivo ao perfil **Dono/Gestor**.
+
+### Fluxogramas Funcionais (TO-BE)
+
+#### 20. Pré-Marcação Fiscal, Lote Automático NF-e (08h / A1) e Fechamento ao Contador (`US-19`)
+```mermaid
+flowchart TD
+    classDef operador fill:#1d4ed8,stroke:#93c5fd,color:#ffffff
+    classDef sistema fill:#15803d,stroke:#86efac,color:#ffffff
+    classDef alerta fill:#b91c1c,stroke:#fca5a5,color:#ffffff
+
+    A(["Operador: Fecha venda na rua (online ou offline)"]):::operador
+    B{"Sistema: Account tem Exige_Nota_Fiscal__c = true<br/>(ou operador marcou manualmente)?"}:::sistema
+    B0(["Sistema: Venda segue normal sem NF-e"]):::sistema
+
+    C["Sistema: Enfileira Nota_Fiscal__c em 'Aguardando Emissão'<br/>(se offline, sincroniza e enfileira assim que voltar sinal)"]:::sistema
+
+    E1{"Admin/Gestor (antes das 08h): Precisa editar/corrigir<br/>nota pendente ou venda foi cancelada (US-10)?"}:::operador
+    E2["Admin/Gestor: Edita dados/itens da nota na fila<br/>(ou cancela venda removendo da fila sem ir à SEFAZ)"]:::operador
+
+    L1["Sistema (Lote 08:00 comercial | 18:00 último dia do mês<br/>ou botão 'Emitir Agora'): Envia payload via API Fiscal + A1<br/>usando NCM, CSOSN/CFOP (5102/5405) e IE da Account"]:::sistema
+
+    S1{"SEFAZ: Nota autorizada?"}:::sistema
+    S2["Sistema: Muda para 'Erro na Emissão' com motivo claro<br/>(não perde a venda nem trava o restante do lote)"]:::alerta
+    S3["Admin/Gestor: Corrige cadastro/item e aciona 'Reenviar'"]:::operador
+
+    OK["Sistema: Grava 'Autorizada' + Chave + DANFE/XML,<br/>envia e-mail automático ao cliente e libera<br/>botão 1 toque 'Enviar DANFE no WhatsApp'"]:::sistema
+
+    M1(["Sistema (Job Dia 1º do Mês): Compacta XMLs autorizados<br/>e cancelados do mês anterior em .ZIP e envia<br/>automaticamente ao e-mail do Contador"]):::sistema
+
+    A --> B
+    B -->|"Não"| B0
+    B -->|"Sim"| C --> E1
+
+    E1 -->|"Sim (Editar/Corrigir)"| E2 --> L1
+    E1 -->|"Não"| L1
+
+    L1 --> S1
+    S1 -->|"Rejeitada"| S2 --> S3 --> L1
+    S1 -->|"Autorizada"| OK --> M1
+```
+
+#### 21. Estimativa Simples Nacional (`5102` vs. `5405`) e Fechamento Real do DAS (`US-20`)
+```mermaid
+flowchart TD
+    classDef operador fill:#1d4ed8,stroke:#93c5fd,color:#ffffff
+    classDef sistema fill:#15803d,stroke:#86efac,color:#ffffff
+    classDef alerta fill:#b91c1c,stroke:#fca5a5,color:#ffffff
+
+    A(["Dono/Gestor: Acessa Painel Financeiro (US-05)"]):::operador
+    P0{"Sistema: Usuário possui perfil<br/>Dono/Gestor?"}:::sistema
+    P1(["Sistema: Oculta/bloqueia linha Impostos,<br/>alíquotas e guias fiscais (Vendedor sem acesso)"]):::alerta
+
+    M1{"Sistema: Existe Guia_Imposto__c (DAS Real)<br/>fechada para a competência consultada?"}:::sistema
+
+    E1["Sistema (Mês aberto / Hoje / Semana): Filtra somente vendas<br/>com NF-e ativa (exclui sem nota e NF-es canceladas)<br/>e aplica Alíquota Normal (5102) + Alíquota ST (5405)"]:::sistema
+    E2(["Sistema: Exibe 'Impostos (Estimado)' e abate no Resultado<br/>(Faturamento - Custo - Perdas/Avarias - Impostos)"]):::sistema
+
+    R1(["Sistema: Exibe 'Impostos (DAS Real)' pelo Valor_Real__c<br/>da competência fechada (sem distorcer mês do pagamento<br/>e sem duplicar saída bancária da US-09)"]):::sistema
+
+    D1(["Sistema (Todo dia 10): Exibe lembrete discreto<br/>'Lançar DAS do mês anterior' para o Gestor"]):::sistema
+    D2["Admin/Gestor: Sobe PDF do DAS (leitura automática de<br/>Competência, Vencimento e Valor) ou edita/lança manualmente"]:::operador
+    D3{"Sistema: Já existe guia DAS para<br/>a mesma competência (novo cadastro)?"}:::sistema
+    D4(["Sistema: Bloqueia duplicidade<br/>(orienta editar a guia existente)"]):::alerta
+    D5["Sistema: Salva Guia_Imposto__c com auditoria,<br/>substitui estimativa da competência pelo valor real<br/>e compara real vs. estimado sugerindo calibrar alíquota"]:::sistema
+
+    A --> P0
+    P0 -->|"Não"| P1
+    P0 -->|"Sim"| M1
+    M1 -->|"Não"| E1 --> E2
+    M1 -->|"Sim"| R1
+
+    D1 --> D2 --> D3
+    D3 -->|"Sim"| D4
+    D3 -->|"Não (ou edição pelo Admin)"| D5 --> R1
+```
+
+---
+
 ## Backlog Priorizado (Próximos Épicos)
-1. **Módulo Fiscal / Abatimento de Impostos** (inclusão de valores de nota fiscal na fórmula de resultado)
-2. **Controle de Despesas Operacionais** (contas fixas e classificação de pagamentos)
-3. **Saneamento e Carga de Dados** (levantamento real de catálogo, fatores, metas de estoque, custos e exceções de preço `Y` pré *Go-Live*)
+1. **Controle de Despesas Operacionais** (contas fixas mensais como DARF INSS Pró-labore e Mensalidade do Contador, além de classificação de saídas bancárias)
+2. **Saneamento e Carga de Dados** (levantamento real de catálogo, fatores, metas de estoque, custos, exceções de preço `Y` e validação fiscal de `NCM`/`CSOSN`/`CFOP` com o contador pré *Go-Live*)
