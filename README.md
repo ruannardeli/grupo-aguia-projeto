@@ -18,6 +18,7 @@ Estudo de caso prático de transformação digital para uma operação real de a
 * **Estado Funcional (`EP-04`):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
 * **Estado Funcional (`EP-05`):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
 * **Estado Funcional (`EP-06`):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
+* **Estado Funcional (`EP-07`):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
 
 ---
 
@@ -763,8 +764,99 @@ flowchart TD
 
 ---
 
+## Épico EP-07: Geração Opcional de QR Code PIX Dinâmico (Cobrança com `txid`)
+
+### Histórias de Usuário Especificadas
+* **`[US-17]` Geração Opcional de Cobrança PIX Dinâmica (QR Code e Copia e Cola) no Recebimento:** Opção secundária/opcional no fluxo de Recebimento ao selecionar **PIX** (mantendo o fluxo padrão da `US-07` sempre disponível). Gera cobrança imediata (`Cobranca_PIX__c`) com validade padrão de **24 horas** (sem agendamento de data futura, sem juros e sem multa), travando conta destino CNPJ, `Account`, valor exato e `Txid__c` único. Valor pré-preenchido com o `Saldo Devedor` (aceita parciais, bloqueia `<= 0` e aplica **Trava Suave** avisando sobre **Crédito Em Haver** quando exceder o saldo ou em adiantamento). Exibe QR Code na hora + atalhos **"Copiar código PIX"**, **"Enviar cobrança no WhatsApp"** e **"Cancelar cobrança"** (invalida o `txid`), sem abater o saldo antes do pagamento e com resiliência total offline (sem internet/API, avisa e cai limpo na `US-07` sem disparo tardio em segundo plano).
+* **`[US-18]` Conciliação Instantânea via `txid`, Convivência com `US-08` e Expiração Automática (24h):** Ao receber a confirmação bancária, identifica a `Account` diretamente pelo `Txid__c` — mesmo quando pago por CPF/conta de terceiro — pulando a fila `"PIX a Identificar"` (`US-08`) e **sem** gravar o terceiro em `Pagador_Autorizado__c`. Exibe **"PIX Confirmado!"** em tempo real se a tela do QR Code estiver aberta ou conclui automaticamente no servidor em segundo plano (refletindo ao voltar o sinal quando o operador estiver offline). Cria `Recebimento__c` como `PIX Conferido (Banco)` com `Id_Transacao_Banco__c` único (garantindo anti-duplicidade com a leitura de extrato da `US-08`), aplica baixa via **FIFO** (e converte eventual sobra autorizada em `Saldo_Credito_Em_Haver__c`), exibe linha discreta na `Account` apenas enquanto `Ativa` e expira silenciosamente após 24h mantendo o `Saldo Devedor` intacto na `Account`, Lista de Devedores (`US-05`) e Rota do Dia (`US-14`).
+
+### Fluxogramas Funcionais (TO-BE)
+
+#### 18. Geração Opcional de QR Code PIX Dinâmico no Recebimento (`US-17`)
+```mermaid
+flowchart TD
+    classDef operador fill:#1d4ed8,stroke:#93c5fd,color:#ffffff
+    classDef sistema fill:#15803d,stroke:#86efac,color:#ffffff
+    classDef alerta fill:#b91c1c,stroke:#fca5a5,color:#ffffff
+
+    A(["Operador: Abre Recebimento do cliente e escolhe PIX"]):::operador
+    B{"Operador: Deseja gerar QR Code / Copia e Cola<br/>(opcional) ou usar modo padrão?"}:::operador
+    B0(["Sistema: Segue fluxo padrão da US-07<br/>(PIX Informado / PIX Agendado)"]):::sistema
+
+    C["Sistema: Pré-preenche valor com Saldo Devedor atual<br/>(Cobrança Imediata 24h; sem agendamento/juros/multa)"]:::sistema
+    D["Operador: Confirma ou altera o valor da cobrança"]:::operador
+
+    V1{"Sistema: Valor > R$ 0,00?"}:::sistema
+    V1N["Sistema: Bloqueia e exige valor positivo"]:::alerta
+
+    V2{"Sistema: Valor excede Saldo Devedor atual<br/>(ou cliente está zerado p/ adiantamento)?"}:::sistema
+    V2S{"Operador: Trava Suave — confirma que a diferença<br/>entrará como Crédito (Em Haver) após pago?"}:::operador
+
+    N1{"Sistema: Dispositivo online e<br/>API bancária disponível?"}:::sistema
+    N1N(["Sistema: Exibe aviso amigável e cai imediatamente<br/>para o fluxo padrão US-07 (nunca trava a visita;<br/>não envia cobrança automática depois)"]):::alerta
+
+    G1["Sistema: Registra cobrança imediata na API CNPJ (24h),<br/>salva Cobranca_PIX__c (Status = Ativa, Txid__c único)<br/>e exibe QR Code + Copiar + Enviar no WhatsApp<br/>(NÃO abate Saldo Devedor ainda)"]:::sistema
+
+    X1{"Operador: Cliente mudou de ideia<br/>e clicou em 'Cancelar cobrança'?"}:::operador
+    X2["Sistema: Invalida txid na API, muda status para 'Cancelada'<br/>e limpa aviso na Account"]:::sistema
+    X3(["Sistema: Cobrança ativa aguardando pagamento<br/>(conecta ao Fluxo 19)"]):::sistema
+
+    A --> B
+    B -->|"Modo padrão (US-07)"| B0
+    B -->|"Gerar QR Code / Copia e Cola"| C --> D --> V1
+
+    V1 -->|"Não"| V1N --> D
+    V1 -->|"Sim"| V2
+
+    V2 -->|"Não"| N1
+    V2 -->|"Sim"| V2S
+    V2S -->|"Não (ajustar)"| D
+    V2S -->|"Sim"| N1
+
+    N1 -->|"Não (Offline / Falha API)"| N1N
+    N1 -->|"Sim"| G1 --> X1
+
+    X1 -->|"Sim"| X2 --> A
+    X1 -->|"Não"| X3
+```
+
+#### 19. Conciliação Instantânea via `txid`, Anti-Duplicidade e Expiração 24h (`US-18`)
+```mermaid
+flowchart TD
+    classDef operador fill:#1d4ed8,stroke:#93c5fd,color:#ffffff
+    classDef sistema fill:#15803d,stroke:#86efac,color:#ffffff
+    classDef alerta fill:#b91c1c,stroke:#fca5a5,color:#ffffff
+
+    A(["Sistema: Cobranca_PIX__c com Status = 'Ativa'<br/>(Account exibe aviso discreto abaixo do Saldo Devedor)"]):::sistema
+    B{"Sistema: Banco confirmou pagamento<br/>dentro do prazo de 24 horas?"}:::sistema
+
+    E1["Sistema (Job 24h): Muda cobrança silenciosamente<br/>para 'Expirada' (sem alerta falso na fila do Gestor)"]:::sistema
+    E2(["Sistema: Remove aviso de cobrança ativa e mantém<br/>Saldo Devedor intacto na Account, Devedores e Rota<br/>(liberado para gerar novo QR Code)"]):::sistema
+
+    I1{"Sistema (Anti-Duplicidade): Id_Transacao_Banco__c<br/>já foi processado antes?"}:::sistema
+    I2(["Sistema: Ignora transação<br/>(convivência segura com leitura de extrato US-08)"]):::alerta
+
+    P1["Sistema: Localiza Account diretamente pelo Txid__c<br/>(mesmo pago por CPF de terceiro — pula 'PIX a Identificar'<br/>e NÃO cadastra terceiro em Pagador_Autorizado__c)"]:::sistema
+    P2["Sistema: Muda cobrança para 'Paga', cria Recebimento__c<br/>como 'PIX Conferido (Banco)' com Id_Transacao_Banco__c,<br/>abate notas via FIFO (sobra autorizada -> Em Haver),<br/>atualiza Painel Financeiro e limpa aviso na Account"]:::sistema
+
+    T1{"Sistema: Operador está online com a tela<br/>do QR Code aberta?"}:::sistema
+    T2(["Sistema: Exibe aviso instantâneo 'PIX Confirmado!'<br/>com o saldo atualizado na hora"]):::sistema
+    T3(["Sistema: Baixa concluída no servidor em segundo plano<br/>(reflete no celular assim que voltar conexão)"]):::sistema
+
+    A --> B
+    B -->|"Não (passou 24h)"| E1 --> E2
+    B -->|"Sim (Webhook / Sincronização)"| I1
+
+    I1 -->|"Sim"| I2
+    I1 -->|"Não"| P1 --> P2 --> T1
+
+    T1 -->|"Sim"| T2
+    T1 -->|"Não (tela fechada / offline)"| T3
+```
+
+---
+
 ## Backlog Priorizado (Próximos Épicos)
-1. **Geração Opcional de QR Code PIX Dinâmico (`txid`)** (evolução opcional para cobrança via WhatsApp ou venda, travando valor e conta destino)
-2. **Módulo Fiscal / Abatimento de Impostos** (inclusão de valores de nota fiscal na fórmula de resultado)
-3. **Controle de Despesas Operacionais** (contas fixas e classificação de pagamentos)
-4. **Saneamento e Carga de Dados** (levantamento real de catálogo, fatores, metas de estoque, custos e exceções de preço `Y` pré *Go-Live*)
+1. **Módulo Fiscal / Abatimento de Impostos** (inclusão de valores de nota fiscal na fórmula de resultado)
+2. **Controle de Despesas Operacionais** (contas fixas e classificação de pagamentos)
+3. **Saneamento e Carga de Dados** (levantamento real de catálogo, fatores, metas de estoque, custos e exceções de preço `Y` pré *Go-Live*)
