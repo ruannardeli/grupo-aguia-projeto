@@ -17,6 +17,7 @@ Estudo de caso prático de transformação digital para uma operação real de a
 * **Estado Funcional (`EP-03`):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
 * **Estado Funcional (`EP-04`):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
 * **Estado Funcional (`EP-05`):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
+* **Estado Funcional (`EP-06`):** Especificação funcional, critérios de aceite, roteiros de teste e fluxogramas *TO-BE* concluídos *(pendente de implementação técnica e testes em sistema)*.
 
 ---
 
@@ -650,14 +651,120 @@ flowchart TD
     M1 -->|"Não"| M2
     M1 -->|"Sim"| M3
 ```
+---
+
+## Épico EP-06: Emissão Assistida de Pedidos de Compra
+
+### Histórias de Usuário Especificadas
+* **`[US-15]` Cadastro Enxuto de Fornecedores e Montagem Assistida de Pedido de Compra (WhatsApp):** Novo objeto `Fornecedor__c` (Nome, WhatsApp/Telefone, Observação e Ativo), evoluindo `Fornecedor_Principal__c` (`US-03`) para sugestão livre sem impedir comprar qualquer produto de outro fornecedor (inclusive dividindo compras entre múltiplos fornecedores). O pedido nasce como `Rascunho` persistido (editável e excluível), puxa itens dos Lembretes de Compra com embalagem de compra (`Compra`/`Ambos`) e exibe o **Valor Estimado Interno** pelo último custo (fora do texto enviado), com Trava Suave de `+20%` sobre `Estoque_Padrao__c` para compras estratégicas. Ao acionar **"Gerar / Enviar no WhatsApp"**, monta mensagem limpa (com estrutura preparada para futuro PDF), muda para `Aguardando Entrega` (bloqueando exclusão física) e retira os itens dos Lembretes — oferecendo **"Sem estoque / Cortar item"** para devolver produtos em falta aos Lembretes. Acesso restrito ao perfil **Dono/Gestor**.
+* **`[US-16]` Acompanhamento e Recebimento do Pedido de Compra (Integração com Entrada `US-02`):** Fila simples de pedidos em `Rascunho` e `Aguardando Entrega` (com histórico de `Recebido`, `Recebido Parcial` e `Cancelado`). A ação **"Receber Pedido"** abre a Entrada por Compra (`US-02`) pré-preenchida com itens ativos, embalagens e último custo, permitindo ajustar quantidades entregues, atualizar custo e usar o botão discreto **"+ Adicionar item extra"** (exclusivo desta tela, protegendo o custo padrão em bonificações de `R$ 0,00`). A confirmação grava entradas imutáveis no *Ledger* vinculadas ao pedido, aplica a Trava Suave de `+20%`, recalcula `Proxima_Data_Pedido__c` nos itens de Ciclo Fixo e encerra entregas menores de forma limpa como `Recebido Parcial` (devolvendo déficits aos Lembretes). Inclui **"Cancelar Pedido"** com motivo obrigatório (descritivo de `Outro` opcional), devolvendo itens ativos aos Lembretes. Acesso restrito ao perfil **Dono/Gestor**.
+
+### Fluxogramas Funcionais (TO-BE)
+
+#### 16. Montagem Assistida de Pedido de Compra, WhatsApp e Corte de Item (`US-15`)
+```mermaid
+flowchart TD
+    classDef operador fill:#1d4ed8,stroke:#93c5fd,color:#ffffff
+    classDef sistema fill:#15803d,stroke:#86efac,color:#ffffff
+    classDef alerta fill:#b91c1c,stroke:#fca5a5,color:#ffffff
+
+    A(["Dono/Gestor: Inicia novo Pedido de Compra<br/>(a partir dos Lembretes US-03 ou avulso)"]):::operador
+    B{"Sistema: Usuário possui perfil Dono/Gestor?"}:::sistema
+    B1(["Sistema: Módulo oculto/bloqueado<br/>(Vendedor sem acesso a custos/compras)"]):::alerta
+
+    C["Operador: Seleciona Fornecedor e monta itens<br/>(puxa dos Lembretes e/ou adiciona qualquer produto,<br/>mesmo de outro fornecedor principal)"]:::operador
+    D["Sistema: Salva como 'Rascunho' editável e calcula<br/>Valor Estimado Interno pelo último custo"]:::sistema
+    E{"Operador: Qual ação no Rascunho?"}:::operador
+
+    R1["Operador: Salva para continuar depois"]:::operador
+    R1F(["Sistema: Rascunho mantido persistido<br/>(itens seguem visíveis nos Lembretes)"]):::sistema
+
+    R2["Operador: Clica em 'Descartar / Apagar Rascunho'<br/>e confirma"]:::operador
+    R2F(["Sistema: Rascunho excluído sem impacto<br/>em estoque ou Lembretes"]):::sistema
+
+    V1{"Sistema: Pedido possui itens e<br/>Fornecedor possui WhatsApp?"}:::sistema
+    V1N["Sistema: Bloqueia envio e orienta correção"]:::alerta
+
+    S1{"Sistema: Algum item com Saldo + Pedido<br/>ultrapassa Estoque Padrão em > 20%?"}:::sistema
+    S2{"Operador: Alerta Trava Suave (+20%):<br/>Confirma compra estratégica?"}:::operador
+
+    E1["Sistema: Gera atalho/mensagem limpa p/ WhatsApp<br/>(sem valores em R$; estrutura pronta p/ futuro PDF),<br/>muda status para 'Aguardando Entrega' e<br/>retira itens ativos dos Lembretes (US-03)"]:::sistema
+
+    F1{"Fornecedor avisou falta de algum item<br/>antes da entrega?"}:::operador
+    F2["Operador: Abre pedido e aciona<br/>'Sem estoque / Cortar item' no produto"]:::operador
+    F3["Sistema: Marca item como 'Cortado', recalcula<br/>Valor Estimado Total e devolve o produto<br/>imediatamente aos Lembretes (US-03)"]:::sistema
+    F4(["Sistema: Pedido segue 'Aguardando Entrega'<br/>(conecta ao Fluxo 17 - Recebimento)"]):::sistema
+
+    A --> B
+    B -->|"Não"| B1
+    B -->|"Sim"| C --> D --> E
+
+    E -->|"Continuar depois"| R1 --> R1F
+    E -->|"Apagar Rascunho"| R2 --> R2F
+    E -->|"Gerar / Enviar no WhatsApp"| V1
+
+    V1 -->|"Não"| V1N --> C
+    V1 -->|"Sim"| S1
+    S1 -->|"Não"| E1
+    S1 -->|"Sim"| S2
+    S2 -->|"Não (ajustar)"| C
+    S2 -->|"Sim"| E1
+
+    E1 --> F1
+    F1 -->|"Sim"| F2 --> F3 --> F4
+    F1 -->|"Não"| F4
+```
+
+#### 17. Acompanhamento, Recebimento Integrado (`US-02`) e Cancelamento de Pedido (`US-16`)
+```mermaid
+flowchart TD
+    classDef operador fill:#1d4ed8,stroke:#93c5fd,color:#ffffff
+    classDef sistema fill:#15803d,stroke:#86efac,color:#ffffff
+    classDef alerta fill:#b91c1c,stroke:#fca5a5,color:#ffffff
+
+    A(["Dono/Gestor: Abre pedido em 'Aguardando Entrega'"]):::operador
+    B{"Operador: Qual ação deseja executar?"}:::operador
+
+    C1["Operador: Clica em 'Cancelar Pedido'"]:::operador
+    C2{"Sistema: Selecionou Motivo obrigatório?<br/>(Texto descritivo de 'Outro' é opcional)"}:::sistema
+    C2N["Sistema: Bloqueia e exige escolha do motivo"]:::alerta
+    C3["Sistema: Altera status para 'Cancelado' (mantém histórico)<br/>e devolve todos os itens ativos aos Lembretes (US-03)"]:::sistema
+    C4(["Sistema: Pedido cancelado com auditoria"]):::sistema
+
+    R1["Operador: Clica em 'Receber Pedido'"]:::operador
+    R2["Sistema: Abre tela de entrada (US-02) pré-preenchida<br/>com itens ativos, embalagens e último custo"]:::sistema
+    R3["Operador: Confere/ajusta quantidades recebidas e custos<br/>(opcional: '+ Adicionar item extra' / bonificação R$ 0,00)"]:::operador
+
+    T1{"Sistema: Algum item com Saldo + Entrada<br/>ultrapassa Estoque Padrão em > 20%?"}:::sistema
+    T2{"Operador: Alerta Trava Suave (+20%):<br/>Confirma entrada mesmo assim?"}:::operador
+
+    P1["Sistema: Gera entradas imutáveis no Ledger (US-02)<br/>vinculadas ao pedido, soma na Unidade-Base,<br/>atualiza custo padrão (se > R$ 0,00) e recalcula<br/>Próxima Data de Pedido nos itens de Ciclo Fixo"]:::sistema
+
+    P2{"Sistema: Todos os itens ativos chegaram<br/>na quantidade pedida?"}:::sistema
+    P3["Sistema: Encerra pedido como 'Recebido'"]:::sistema
+    P4["Sistema: Encerra pedido como 'Recebido Parcial'<br/>(sem pendência presa; itens ainda abaixo da meta<br/>retornam automaticamente aos Lembretes US-03)"]:::sistema
+    P5(["Sistema: Estoque e histórico de compras atualizados"]):::sistema
+
+    A --> B
+    B -->|"Cancelar Pedido"| C1 --> C2
+    C2 -->|"Não"| C2N --> C1
+    C2 -->|"Sim"| C3 --> C4
+
+    B -->|"Receber Pedido"| R1 --> R2 --> R3 --> T1
+    T1 -->|"Não"| P1
+    T1 -->|"Sim"| T2
+    T2 -->|"Não (corrigir)"| R3
+    T2 -->|"Sim"| P1
+
+    P1 --> P2
+    P2 -->|"Sim"| P3 --> P5
+    P2 -->|"Não (falta parcial/zerado)"| P4 --> P5
+```
 
 ---
 
 ## Backlog Priorizado (Próximos Épicos)
-1. **Emissão Assistida de Pedidos de Compra** (geração de pedido para WhatsApp/PDF a partir dos lembretes de compra)
-2. **Geração Opcional de QR Code PIX Dinâmico (`txid`)** (evolução opcional para cobrança via WhatsApp ou venda, travando valor e conta destino)
-3. **Módulo Fiscal / Abatimento de Impostos** (inclusão de valores de nota fiscal na fórmula de resultado)
-4. **Controle de Despesas Operacionais** (contas fixas e classificação de pagamentos)
-5. **Saneamento e Carga de Dados** (levantamento real de catálogo, fatores, metas de estoque, custos e exceções de preço `Y` pré *Go-Live*)
-
-
+1. **Geração Opcional de QR Code PIX Dinâmico (`txid`)** (evolução opcional para cobrança via WhatsApp ou venda, travando valor e conta destino)
+2. **Módulo Fiscal / Abatimento de Impostos** (inclusão de valores de nota fiscal na fórmula de resultado)
+3. **Controle de Despesas Operacionais** (contas fixas e classificação de pagamentos)
+4. **Saneamento e Carga de Dados** (levantamento real de catálogo, fatores, metas de estoque, custos e exceções de preço `Y` pré *Go-Live*)
